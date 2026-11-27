@@ -214,7 +214,7 @@ export async function startDirectoryRuntime(
         if (accepted !== undefined) options.gateway?.acceptRelayOrigin?.(accepted.url)
         return supervisor?.update(relay, deviceId)
       },
-      ...supervisor === undefined ? {} : { onRelayStopped: () => supervisor.stop() },
+      ...supervisor === undefined ? {} : { onRelayStopped: () => supervisor.suspend() },
     })
   } catch (error) {
     options.logger.warn(`account directory is disabled: ${describeError(error)}`)

@@ -9,7 +9,7 @@ The Android launcher whale-mark variants were contributed by [@abworks-dev in PR
 
 
 
-The account-directory relay uses the [FRP](https://github.com/fatedier/frp) client (`frpc`) when a platform binary is supplied beside the package; the plugin never downloads it. FRP is distributed under the Apache License 2.0.
+The account-directory relay uses the [FRP](https://github.com/fatedier/frp) client (`frpc`). Release packages bundle the official FRP v0.72.0 executables for macOS (arm64, x64) and Windows (x64). `scripts/fetch-frpc.mjs` downloads them from the upstream GitHub release at pack time, verifies the published SHA-256 checksums, and records the extracted digests in `bin/frpc-manifest.json`; the plugin verifies the binary against that manifest before starting it and never downloads FRP at runtime. FRP is distributed under the Apache License 2.0, reproduced in the package `LICENSE`.
 
 
 

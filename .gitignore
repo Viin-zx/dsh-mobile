@@ -1,5 +1,8 @@
 node_modules/
 lib/
+# FRP client binaries are downloaded and SHA-256 verified at pack time.
+/bin/frpc-win32-*
+/bin/frpc-darwin-*
 coverage/
 *.tgz
 .DS_Store

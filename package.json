@@ -26,6 +26,7 @@
   },
   "files": [
     "index.mjs",
+    "bin/frpc-*",
     "lib/**/*.mjs",
     "lib/cli.js",
     "lib/**/*.d.mts",
@@ -93,6 +94,8 @@
   },
   "scripts": {
     "build": "tsdown && node ./scripts/check-client-bundle.mjs",
+    "fetch:frpc": "node ./scripts/fetch-frpc.mjs",
+    "check:frpc": "node ./scripts/fetch-frpc.mjs --check",
     "check:notices": "node ./scripts/check-third-party-notices.mjs",
     "check:mobile-release": "node ./scripts/check-mobile-release.mjs",
     "check:dsh-compatibility": "node ./scripts/check-dsh-compatibility.mjs",
@@ -143,7 +146,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
-    "prepack": "npm run check:version && npm run check:docs && npm run build",
+    "prepack": "npm run check:version && npm run check:docs && npm run build && npm run fetch:frpc",
     "verify": "npm run check:version && npm run check:docs && npm run check:readme-links && npm run check:companion-package && npm run check:notices && npm run check:mobile-release && npm run typecheck && npm run test && npm run build && npm pack --dry-run",
     "smoke:plugin-portal-layers": "node ./scripts/smoke-plugin-portal-layers.mjs",
     "smoke:opaque-chrome": "node ./scripts/smoke-opaque-chrome.mjs",

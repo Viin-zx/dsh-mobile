@@ -1,0 +1,26 @@
+{
+  "project": "https://github.com/fatedier/frp",
+  "version": "0.72.0",
+  "license": "Apache-2.0",
+  "baseUrl": "https://github.com/fatedier/frp/releases/download/v0.72.0",
+  "targets": [
+    {
+      "output": "frpc-win32-x64.exe",
+      "asset": "frp_0.72.0_windows_amd64.zip",
+      "archiveSha256": "5197c1b69564089cdc229fc1260a0e25db1e722b1b7db45fe1542c3c43edf9ae",
+      "binarySha256": "b8580b916ecb2e27ecc348bc67bc8b93b0e65266f85fd5d703e2f2f69862b089"
+    },
+    {
+      "output": "frpc-darwin-arm64",
+      "asset": "frp_0.72.0_darwin_arm64.tar.gz",
+      "archiveSha256": "6e8576c5b6b9914a86850f6ff4fb81c5a09e706f91f70f64d5f398558bdc9db8",
+      "binarySha256": "92f72de7473ca7918f9381e4e467495f4047413f706ee4756582a90706563980"
+    },
+    {
+      "output": "frpc-darwin-x64",
+      "asset": "frp_0.72.0_darwin_amd64.tar.gz",
+      "archiveSha256": "60439dc6bf794c4182a1a4cac147d642f839d55201607208979eb23aecd09be9",
+      "binarySha256": "64b7422a5a497191aa96b509eae3c6acedfd24ba163aebea25ddce444f2ea5f4"
+    }
+  ]
+}

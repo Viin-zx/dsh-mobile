@@ -167,6 +167,21 @@ describe('frpc supervisor', () => {
     await vi.waitFor(() => { expect(test.connected).toContain(true) }, { timeout: 10_000 })
   })
 
+  it('suspends without retiring and starts again with fresh relay facts', async () => {
+    const test = await setup()
+    await test.supervisor.update(relay('lease-1'), 'device-1')
+    await vi.waitFor(() => { expect(test.connected).toContain(true) }, { timeout: 10_000 })
+    await test.supervisor.suspend()
+    expect(test.connected.at(-1)).toBe(false)
+    const starts = (await test.runs()).filter(entry => entry.event === 'start').length
+
+    await test.supervisor.update(relay('lease-2'), 'device-1')
+    await vi.waitFor(async () => {
+      expect((await test.runs()).filter(entry => entry.event === 'start').length).toBe(starts + 1)
+    }, { timeout: 10_000 })
+    expect(await readFile(test.configPath, 'utf8')).toContain('metadatas = { lease = "lease-2" }')
+  })
+
   it('stops the child and ignores later updates', async () => {
     const test = await setup()
     await test.supervisor.update(relay('lease-1'), 'device-1')

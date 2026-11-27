@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url'
 import { parseControlFile, parseGatewayConfig, type PluginConfig, type ResolvedGatewayConfig } from './config.js'
 import { relayOrigin } from './directory/origins.js'
 import { startDirectoryRuntime, type DirectoryRuntime } from './directory/runtime.js'
-import { resolveFrpcBinary } from './relay/frpc-binary.js'
+import { resolveFrpcBinary, verifyFrpcBinary } from './relay/frpc-binary.js'
 import { DSH_MOBILE_VERSION } from './version.js'
 import { collectConnectionDiagnostics, hasCompetingRemoteChannelBoot, type ConnectionDiagnostics } from './diagnostics.js'
 import { buildMobileGuide, type MobileGuideState } from './mobile-guide.js'
@@ -1220,9 +1220,14 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
 
   const directoryConfig = template.directory
   if (directoryConfig !== undefined) {
-    const frpcBinary = resolveFrpcBinary()
-    if (frpcBinary === undefined) {
+    const frpcCandidate = resolveFrpcBinary()
+    const frpcBinary = frpcCandidate !== undefined && verifyFrpcBinary(frpcCandidate)
+      ? frpcCandidate
+      : undefined
+    if (frpcCandidate === undefined) {
       logger.info('dsh-mobile: no bundled frpc; the account directory will report no relay connection')
+    } else if (frpcBinary === undefined) {
+      logger.warn('dsh-mobile: bundled frpc failed the pinned SHA-256 check; the account directory will report no relay connection')
     }
     const relay = frpcBinary === undefined ? undefined : {
       frpcBinary,

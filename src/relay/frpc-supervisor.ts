@@ -114,14 +114,27 @@ export class FrpcSupervisor {
     await this.start()
   }
 
-  /** Stop the process and every timer; later updates are ignored. */
-  async stop(): Promise<void> {
+  /**
+   * Stop the process and every timer while keeping the supervisor reusable.
+   *
+   * Account removal suspends the relay; a later registration for the same
+   * runtime must be able to start it again.
+   *
+   * @returns once the child is gone and no timer remains.
+   */
+  async suspend(): Promise<void> {
     if (this.stopped) return
-    this.stopped = true
     this.clearPoll()
     this.clearRestart()
     await this.killChild()
     this.setConnected(false)
+  }
+
+  /** Stop the process and every timer; later updates are ignored. */
+  async stop(): Promise<void> {
+    if (this.stopped) return
+    await this.suspend()
+    this.stopped = true
   }
 
   private async start(): Promise<void> {
