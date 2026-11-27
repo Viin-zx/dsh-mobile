@@ -12,6 +12,7 @@ import { ApprovalQueue, type ApprovalOutcome } from './approvals.js'
 import type { ResolvedDirectoryConfig } from './config.js'
 import { DirectoryClient, type DirectoryRelay } from './directory-client.js'
 import { resolveHostAccount, resolveHostCredentials } from './host-seams.js'
+import { KnownPhoneStore } from './known-phones.js'
 import { NonceStore } from './nonce-store.js'
 import { createAddressReporter, relayOrigin } from './origins.js'
 import { PairKeyCache } from './pair-key.js'
@@ -44,7 +45,9 @@ export interface DirectoryGatewayOptions {
    * Present only while a LAN listener can accept phones; without it the
    * redeem endpoints never serve.
    */
-  readonly issueDevice?: (phoneName: string) => Promise<{ readonly token: string }>
+  readonly issueDevice?: (phoneName: string) => Promise<{ readonly token: string; readonly deviceId: string }>
+  /** Reports whether a gateway device still exists, re-arming approval after removal. */
+  readonly deviceActive?: (gatewayDeviceId: string) => boolean
   /** Accepts the relay public origin on the LAN listener after registration. */
   readonly acceptRelayOrigin?: (origin: string) => void
 }
@@ -222,10 +225,14 @@ export async function startDirectoryRuntime(
   }
   const approvals = new ApprovalQueue({ timeoutMs: options.config.approvalTimeoutMs })
   const issueDevice = options.gateway?.issueDevice
+  const deviceActive = options.gateway?.deviceActive
+  const knownPhones = new KnownPhoneStore(join(dirname(options.stateFile), 'directory-phones.json'))
   const redeemer = issueDevice === undefined ? undefined : new Redeemer({
     keys: new PairKeyCache({ baseUrl: account.getBusinessBaseUrl() }),
     nonces: new NonceStore(join(dirname(options.stateFile), 'directory-nonces.json')),
     approvals,
+    knownPhones,
+    ...deviceActive === undefined ? {} : { deviceActive },
     requireApproval: () => options.config.requireApproval,
     hostDeviceId: () => {
       const deviceId = registrar?.status().deviceId ?? ''
@@ -235,9 +242,10 @@ export async function startDirectoryRuntime(
     now: () => Date.now() + clockOffsetMs,
     issueDevice: async (phoneName, origin) => {
       const issued = await issueDevice(phoneName)
-      return { token: issued.token, origin, host: new URL(origin).host }
+      return { token: issued.token, deviceId: issued.deviceId, origin, host: new URL(origin).host }
     },
     onRejected: reason => options.logger.info(`redeem rejected: ${reason}`),
+    onError: (error, context) => options.logger.warn(`known phone ${context}: ${describeError(error)}`),
   })
   const lifetime = new AbortController()
   const watching = (async () => {

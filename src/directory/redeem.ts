@@ -8,6 +8,7 @@
  */
 import { createHash, createPublicKey, verify, type KeyObject } from 'node:crypto'
 import type { ApprovalOutcome, ApprovalQueue, PhoneCredential } from './approvals.js'
+import type { KnownPhone } from './known-phones.js'
 import type { PairPublicKeys } from './pair-key.js'
 import { verifyPairTicket } from './ticket.js'
 
@@ -19,6 +20,21 @@ export interface RedeemRequest {
   readonly phonePublicKey: string
   readonly timestamp: number
   readonly signature: string
+}
+
+/** Credential plus the gateway device that issued it; the device id stays off the wire. */
+export interface IssuedPhoneCredential extends PhoneCredential {
+  readonly deviceId: string
+}
+
+/** Durable set of phone identities a decision or policy already accepted. */
+export interface KnownPhoneRegistry {
+  /** Look up one accepted identity. */
+  find(phoneDeviceId: string, phonePublicKey: string): Promise<KnownPhone | undefined>
+  /** Record or refresh an accepted identity. */
+  remember(entry: KnownPhone): Promise<void>
+  /** Drop one identity whose gateway device no longer exists. */
+  forget(phoneDeviceId: string, phonePublicKey: string): Promise<void>
 }
 
 /** Outcome of one redeem attempt. */
@@ -50,13 +66,26 @@ export interface RedeemerOptions {
    * @param phoneName - validated display name from the redeem request.
    * @param origin - exact Origin the phone used; the credential is returned for it.
    */
-  readonly issueDevice: (phoneName: string, origin: string) => Promise<PhoneCredential>
+  readonly issueDevice: (phoneName: string, origin: string) => Promise<IssuedPhoneCredential>
+  /**
+   * Accepted phone identities, or `undefined` to decide every redeem from the
+   * current approval policy alone.
+   */
+  readonly knownPhones?: KnownPhoneRegistry
+  /**
+   * Reports whether a gateway device still exists. A binding whose device was
+   * removed no longer authorizes the phone, so plan §7.4 approval behavior
+   * survives the reuse path.
+   */
+  readonly deviceActive?: (gatewayDeviceId: string) => boolean
   /** Clock, injectable for tests. */
   readonly now?: () => number
   /** Allowed clock skew for ticket `iat`, matching the contract. */
   readonly maxSkewSeconds?: number
   /** Diagnostics sink; never receives ticket text, tokens, or keys. */
   readonly onRejected?: (reason: string) => void
+  /** Binding persistence failures; the grant still proceeds. */
+  readonly onError?: (error: unknown, context: string) => void
 }
 
 const MAX_FIELD_LENGTH = 1_024
@@ -69,6 +98,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function boundedString(value: unknown, maximum: number): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= maximum
+}
+
+function publicCredential(credential: IssuedPhoneCredential): PhoneCredential {
+  return Object.freeze({ token: credential.token, origin: credential.origin, host: credential.host })
 }
 
 /**
@@ -177,6 +210,13 @@ export class Redeemer {
     }
     if (!fresh) return this.reject('replay')
 
+    if (await this.isKnownPhone(request)) {
+      const credential = await this.issue(request.phoneName, origin)
+      if (credential === undefined) return this.reject('issue-failed')
+      await this.remember(request, credential)
+      return Object.freeze({ kind: 'granted', credential: publicCredential(credential) })
+    }
+
     if (this.options.requireApproval()) {
       const pending = this.options.approvals.request({
         phoneDeviceId: request.phoneDeviceId,
@@ -188,11 +228,64 @@ export class Redeemer {
       if (pending === undefined) return this.reject('approval-queue-full')
       return Object.freeze({ kind: 'pending', approvalId: pending.id, expiresAt: pending.expiresAt })
     }
+    const credential = await this.issue(request.phoneName, origin)
+    if (credential === undefined) return this.reject('issue-failed')
+    await this.remember(request, credential)
+    return Object.freeze({ kind: 'granted', credential: publicCredential(credential) })
+  }
+
+  private async issue(phoneName: string, origin: string): Promise<IssuedPhoneCredential | undefined> {
     try {
-      const credential = await this.options.issueDevice(request.phoneName, origin)
-      return Object.freeze({ kind: 'granted', credential })
+      return await this.options.issueDevice(phoneName, origin)
     } catch {
-      return this.reject('issue-failed')
+      return undefined
+    }
+  }
+
+  /**
+   * Whether a still-active gateway device authorizes this phone identity.
+   *
+   * A binding whose device was removed, expired, or never existed is forgotten
+   * so plan §7.4's "re-pair requires approval again" holds.
+   */
+  private async isKnownPhone(request: RedeemRequest): Promise<boolean> {
+    const registry = this.options.knownPhones
+    const deviceActive = this.options.deviceActive
+    if (registry === undefined || deviceActive === undefined) return false
+    let binding: KnownPhone | undefined
+    try {
+      binding = await registry.find(request.phoneDeviceId, request.phonePublicKey)
+    } catch (error) {
+      this.options.onError?.(error, 'known-phone')
+      return false
+    }
+    if (binding === undefined) return false
+    if (deviceActive(binding.gatewayDeviceId)) return true
+    try {
+      await registry.forget(request.phoneDeviceId, request.phonePublicKey)
+    } catch (error) {
+      this.options.onError?.(error, 'known-phone-forget')
+    }
+    return false
+  }
+
+  private async remember(
+    identity: Pick<RedeemRequest, 'phoneDeviceId' | 'phonePublicKey'>,
+    credential: IssuedPhoneCredential,
+  ): Promise<void> {
+    const registry = this.options.knownPhones
+    if (registry === undefined) return
+    try {
+      await registry.remember({
+        phoneDeviceId: identity.phoneDeviceId,
+        phonePublicKey: identity.phonePublicKey,
+        gatewayDeviceId: credential.deviceId,
+        approvedAt: this.now(),
+      })
+    } catch (error) {
+      // The phone holds a valid credential either way; only the next re-pair
+      // loses the reuse shortcut.
+      this.options.onError?.(error, 'known-phone-remember')
     }
   }
 
@@ -222,7 +315,8 @@ export class Redeemer {
     if (!allow) return this.options.approvals.deny(approvalId) ? 'denied' : 'missing'
     try {
       const credential = await this.options.issueDevice(pending.phoneName, pending.origin)
-      return this.options.approvals.approve(approvalId, credential) ? 'approved' : 'missing'
+      await this.remember(pending, credential)
+      return this.options.approvals.approve(approvalId, publicCredential(credential)) ? 'approved' : 'missing'
     } catch {
       this.options.approvals.deny(approvalId)
       return 'failed'

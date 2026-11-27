@@ -366,7 +366,7 @@ describe('directory runtime', () => {
           gateway: {
             lanPort: () => undefined,
             certFile: () => undefined,
-            issueDevice: async () => ({ token: 'device-token' }),
+            issueDevice: async () => ({ token: 'device-token', deviceId: 'a'.repeat(32) }),
           },
         },
       )

@@ -1927,11 +1927,23 @@ export class MobileAccessGateway {
    * has verified the backend ticket and the phone signature.
    *
    * @param label - phone name shown in the paired-device list.
-   * @returns the persistent device token the phone stores.
+   * @returns the persistent device token the phone stores and the device id it authorizes.
    */
-  async issueDevice(label: string): Promise<{ readonly token: string }> {
+  async issueDevice(label: string): Promise<{ readonly token: string; readonly deviceId: string }> {
     const result = await this.access.issueDevice(label)
-    return Object.freeze({ token: result.deviceToken })
+    return Object.freeze({ token: result.deviceToken, deviceId: result.deviceId })
+  }
+
+  /**
+   * Report whether a persistent device still authorizes requests.
+   *
+   * @param deviceId - id returned by {@link issueDevice}.
+   * @returns `true` while the device exists, is not revoked, and has not expired.
+   */
+  deviceActive(deviceId: string): boolean {
+    const now = Date.now()
+    return this.access.listDevices().some(device => device.id === deviceId
+      && device.revokedAt === undefined && device.expiresAt > now)
   }
 
   private requirePolicy(): RequestTrustPolicy {

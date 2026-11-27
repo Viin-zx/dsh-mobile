@@ -1275,6 +1275,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
             if (active === undefined) throw new Error('lan_gateway_unavailable')
             return active.issueDevice(phoneName)
           },
+          deviceActive: deviceId => lanGateway?.deviceActive(deviceId) ?? false,
           acceptRelayOrigin: origin => { lanGateway?.setRelayOrigin(origin) },
         },
         ...relay === undefined ? {} : { relay },

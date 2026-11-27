@@ -253,8 +253,9 @@ describe.skipIf(fakeBackend === undefined)('directory against the fake backend',
           issueDevice: async phoneName => {
             const issuedToken = `phone-token-${phoneName}`
             issued.push(issuedToken)
-            return { token: issuedToken }
+            return { token: issuedToken, deviceId: 'b'.repeat(32) }
           },
+          deviceActive: () => true,
           acceptRelayOrigin: origin => { acceptedOrigins.push(origin) },
         },
         relay: {
@@ -334,6 +335,40 @@ describe.skipIf(fakeBackend === undefined)('directory against the fake backend',
       })
       expect(issued).toEqual([`phone-token-${phoneName}`])
       expect(await pairing.redeem(redeemBody, origin)).toMatchObject({ kind: 'rejected', reason: 'replay' })
+
+      // The same phone key now redeems a fresh ticket from another address.
+      const retryTicketResponse = await fetch(`${baseUrl}/mio/client/v1/mobile/pair-tickets`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        body: JSON.stringify({ hostDeviceId: online.deviceId, phoneDeviceId, phoneName, phonePublicKey }),
+      })
+      const retryPayload = await retryTicketResponse.json() as { data?: { ticket?: unknown } }
+      if (typeof retryPayload.data?.ticket !== 'string') throw new Error('fake backend retry ticket failed')
+      const retryTicket = retryPayload.data.ticket
+      const retryTimestamp = Date.now()
+      const retryDigest = createHash('sha256').update(retryTicket, 'utf8').digest('hex')
+      const retrySignature = sign(
+        'sha256',
+        Buffer.from(`${retryDigest}|${phoneDeviceId}|${String(retryTimestamp)}`, 'utf8'),
+        phone.privateKey,
+      ).toString('base64url')
+      const retry = await pairing.redeem({
+        ticket: retryTicket,
+        phoneDeviceId,
+        phoneName,
+        phonePublicKey,
+        timestamp: retryTimestamp,
+        signature: retrySignature,
+      }, 'https://192.168.1.21:3443')
+      expect(retry).toMatchObject({
+        kind: 'granted',
+        credential: { token: `phone-token-${phoneName}`, origin: 'https://192.168.1.21:3443' },
+      })
+      expect(issued).toHaveLength(2)
+      const knownPhones = JSON.parse(
+        await readFile(join(home, 'mobile-access', 'directory-phones.json'), 'utf8'),
+      ) as { phones: { phoneDeviceId: string; phonePublicKey: string }[] }
+      expect(knownPhones.phones).toMatchObject([{ phoneDeviceId, phonePublicKey }])
 
       const webServer = frpcConfig.split('[webServer]')[1] ?? ''
       const adminPort = Number(/port = (\d+)/u.exec(webServer)?.[1])

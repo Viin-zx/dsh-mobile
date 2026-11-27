@@ -1,8 +1,9 @@
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { ApprovalQueue, type PhoneCredential } from '../src/directory/approvals.js'
+import type { KnownPhone } from '../src/directory/known-phones.js'
 import type { PairPublicKeys } from '../src/directory/pair-key.js'
-import type { RedeemDecision } from '../src/directory/redeem.js'
+import type { IssuedPhoneCredential, KnownPhoneRegistry, RedeemDecision } from '../src/directory/redeem.js'
 import { parseRedeemRequest, Redeemer } from '../src/directory/redeem.js'
 
 const NOW = 1_763_000_000_000
@@ -19,11 +20,13 @@ function spki(publicKey: typeof phone.publicKey): string {
 
 const PHONE_KEY = spki(phone.publicKey)
 const ORIGIN = 'https://192.168.1.20:3443'
+const DEVICE_ID = 'd'.repeat(32)
 const CREDENTIAL: PhoneCredential = {
   token: 'device-token',
   origin: ORIGIN,
   host: '192.168.1.20:3443',
 }
+const ISSUED: IssuedPhoneCredential = { ...CREDENTIAL, deviceId: DEVICE_ID }
 
 function encode(value: unknown): string {
   return Buffer.from(JSON.stringify(value), 'utf8').toString('base64url')
@@ -64,9 +67,22 @@ function body(
   return { ...request, signature: sign('sha256', message, signingKey).toString('base64url') }
 }
 
+function memoryRegistry(): KnownPhoneRegistry & { entries: Map<string, KnownPhone> } {
+  const entries = new Map<string, KnownPhone>()
+  const key = (phoneDeviceId: string, phonePublicKey: string): string => `${phoneDeviceId}\u0000${phonePublicKey}`
+  return {
+    entries,
+    find: async (phoneDeviceId, phonePublicKey) => entries.get(key(phoneDeviceId, phonePublicKey)),
+    remember: async entry => { entries.set(key(entry.phoneDeviceId, entry.phonePublicKey), entry) },
+    forget: async (phoneDeviceId, phonePublicKey) => { entries.delete(key(phoneDeviceId, phonePublicKey)) },
+  }
+}
+
 interface SetupOptions {
   requireApproval?: boolean
-  issue?: (phoneName: string) => Promise<PhoneCredential>
+  issue?: (phoneName: string) => Promise<IssuedPhoneCredential>
+  deviceActive?: (gatewayDeviceId: string) => boolean
+  rememberFails?: boolean
 }
 
 function setup(options: SetupOptions = {}) {
@@ -75,6 +91,8 @@ function setup(options: SetupOptions = {}) {
   const consumed = new Set<string>()
   const issued: string[] = []
   const rejected: string[] = []
+  const errors: string[] = []
+  const known = memoryRegistry()
   const approvals = new ApprovalQueue({
     timeoutMs: 60_000,
     now: () => now,
@@ -93,21 +111,30 @@ function setup(options: SetupOptions = {}) {
       },
     },
     approvals,
+    knownPhones: options.rememberFails
+      ? { ...known, remember: async () => { throw new Error('disk full') } }
+      : known,
+    deviceActive: options.deviceActive ?? (() => true),
     requireApproval: () => options.requireApproval ?? false,
     hostDeviceId: () => 'host-1',
     accountUserId: async () => '1001',
     issueDevice: async (phoneName, origin) => {
       issued.push(phoneName)
-      return options.issue === undefined ? { ...CREDENTIAL, origin, host: new URL(origin).host } : options.issue(phoneName)
+      return options.issue === undefined
+        ? { ...ISSUED, origin, host: new URL(origin).host }
+        : options.issue(phoneName)
     },
     now: () => now,
     onRejected: reason => { rejected.push(reason) },
+    onError: (error, context) => { errors.push(`${context}: ${String(error)}`) },
   })
   return {
     redeemer,
     approvals,
     issued,
     rejected,
+    errors,
+    known,
     advance(ms: number): void { now += ms },
   }
 }
@@ -121,7 +148,7 @@ interface RedeemerOverrides {
   readonly hostDeviceId?: () => string | undefined
   readonly accountUserId?: () => Promise<string | undefined>
   readonly nonceOutcome?: () => Promise<boolean>
-  readonly issueDevice?: (phoneName: string, origin: string) => Promise<PhoneCredential>
+  readonly issueDevice?: (phoneName: string, origin: string) => Promise<IssuedPhoneCredential>
 }
 
 function makeRedeemer(overrides: RedeemerOverrides = {}): Redeemer {
@@ -132,7 +159,7 @@ function makeRedeemer(overrides: RedeemerOverrides = {}): Redeemer {
     requireApproval: () => false,
     hostDeviceId: overrides.hostDeviceId ?? (() => 'host-1'),
     accountUserId: overrides.accountUserId ?? (async () => '1001'),
-    issueDevice: overrides.issueDevice ?? (async (_phoneName, origin) => ({ ...CREDENTIAL, origin, host: new URL(origin).host })),
+    issueDevice: overrides.issueDevice ?? (async (_phoneName, origin) => ({ ...ISSUED, origin, host: new URL(origin).host })),
     now: () => NOW,
   })
 }
@@ -284,5 +311,50 @@ describe('ticket redemption', () => {
     expect(test.redeemer.approvalStatus('')).toBeUndefined()
     expect(test.redeemer.approvalStatus(42)).toBeUndefined()
     expect(test.redeemer.approvalStatus('x'.repeat(129))).toBeUndefined()
+  })
+})
+
+describe('accepted phone reuse', () => {
+  const OLD_DEVICE_ID = 'c'.repeat(32)
+
+  it('reissues a credential for an accepted phone without another approval', async () => {
+    const test = setup({ requireApproval: true })
+    await test.known.remember({
+      phoneDeviceId: 'phone-1', phonePublicKey: PHONE_KEY, gatewayDeviceId: OLD_DEVICE_ID, approvedAt: NOW - 1_000,
+    })
+
+    const decision = await test.redeemer.redeem(body(ticket()), ORIGIN)
+    expect(decision).toEqual({ kind: 'granted', credential: CREDENTIAL })
+    expect(test.redeemer.approvalStatus('approval-1')).toBeUndefined()
+    expect(await test.known.find('phone-1', PHONE_KEY)).toMatchObject({ gatewayDeviceId: DEVICE_ID })
+  })
+
+  it('requires approval again once the bound gateway device is gone', async () => {
+    const test = setup({ requireApproval: true, deviceActive: () => false })
+    await test.known.remember({
+      phoneDeviceId: 'phone-1', phonePublicKey: PHONE_KEY, gatewayDeviceId: OLD_DEVICE_ID, approvedAt: NOW - 1_000,
+    })
+
+    const decision = await test.redeemer.redeem(body(ticket()), ORIGIN)
+    expect(decision.kind).toBe('pending')
+    expect(await test.known.find('phone-1', PHONE_KEY)).toBeUndefined()
+  })
+
+  it('records an operator-approved phone for later reuse', async () => {
+    const test = setup({ requireApproval: true })
+    const first = await test.redeemer.redeem(body(ticket()), ORIGIN)
+    if (first.kind !== 'pending') throw new Error(`expected pending, received ${first.kind}`)
+    expect(await test.redeemer.decide(first.approvalId, true)).toBe('approved')
+
+    const second = await test.redeemer.redeem(body(ticket({ tid: 'ticket-2' })), ORIGIN)
+    expect(second).toEqual({ kind: 'granted', credential: CREDENTIAL })
+    expect(test.issued).toEqual(['Pixel 9', 'Pixel 9'])
+  })
+
+  it('grants even when the binding cannot be persisted', async () => {
+    const test = setup({ rememberFails: true })
+    const decision = await test.redeemer.redeem(body(ticket()), ORIGIN)
+    expect(decision).toEqual({ kind: 'granted', credential: CREDENTIAL })
+    expect(test.errors.join('\n')).toContain('known-phone-remember')
   })
 })
