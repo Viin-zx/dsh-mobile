@@ -36,6 +36,7 @@ async function setup(options: {
   crash?: boolean
   reloadStatus?: number
   target?: () => { host: string, port: number } | undefined
+  stallMs?: number
 } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'mauwork-frpc-'))
   roots.push(directory)
@@ -61,6 +62,7 @@ async function setup(options: {
     pollIntervalMs: 50,
     restartBaseMs: 50,
     restartMaxMs: 200,
+    ...options.stallMs === undefined ? {} : { stallMs: options.stallMs },
     onConnected: value => { connected.push(value) },
     onError: (error, context) => { errors.push(`${context}: ${String(error)}`) },
   })
@@ -140,6 +142,16 @@ describe('frpc supervisor', () => {
     }, { timeout: 10_000 })
     expect(test.errors.join('\n')).toContain('proxy error')
     expect(test.connected).not.toContain(true)
+  })
+
+  it('keeps retrying with backoff while the relay stays unreachable', async () => {
+    const test = await setup({ status: 'waiting', stallMs: 150 })
+    await test.supervisor.update(relay('lease-1'), 'device-1')
+    await vi.waitFor(async () => {
+      expect((await test.runs()).filter(entry => entry.event === 'start').length).toBeGreaterThanOrEqual(2)
+    }, { timeout: 10_000 })
+    expect(test.connected).not.toContain(true)
+    expect(test.errors.join('\n')).toContain('stayed unconnected past the stall window')
   })
 
   it('waits for the gateway before starting', async () => {
