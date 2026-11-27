@@ -93,6 +93,8 @@ export interface DirectoryRegistrarOptions {
   readonly onRelayFacts?: (relay: DirectoryRelay, deviceId: string) => void | Promise<void>
   /** Called when the backend no longer knows this device. */
   readonly onRelayStopped?: () => void | Promise<void>
+  /** Called with the backend clock from every accepted response so ticket checks can correct local skew. */
+  readonly onServerTime?: (serverTime: number) => void
   /** Diagnostics sink for local delivery failures; never receives credentials. */
   readonly onError?: (error: unknown, context: string) => void
 }
@@ -344,6 +346,7 @@ export class DirectoryRegistrar {
       return
     }
     if (this.stopped) return
+    this.options.onServerTime?.(result.serverTime)
     await this.persist({
       ...state,
       deviceName: name,
@@ -374,6 +377,7 @@ export class DirectoryRegistrar {
       return
     }
     if (this.stopped) return
+    this.options.onServerTime?.(result.serverTime)
     if (!result.known) {
       await this.persist({ ...state, removedFromAccount: true })
       this.relayConnected = false

@@ -174,6 +174,7 @@ export async function startDirectoryRuntime(
   }
   const store = new DirectoryStore(join(dirname(options.stateFile), 'directory.json'))
   let registrar: DirectoryRegistrar | undefined
+  let clockOffsetMs = 0
   const addresses = options.gateway === undefined ? undefined : createAddressReporter({
     lanPort: options.gateway.lanPort,
     certFile: options.gateway.certFile,
@@ -206,6 +207,7 @@ export async function startDirectoryRuntime(
       heartbeatIntervalMs: options.config.heartbeatIntervalMs,
       ...addresses === undefined ? {} : { addresses },
       ...options.config.deviceName === undefined ? {} : { deviceName: options.config.deviceName },
+      onServerTime: serverTime => { clockOffsetMs = serverTime - Date.now() },
       onError: (error, context) => options.logger.warn(`directory ${context}: ${describeError(error)}`),
       onRelayFacts: (relay: DirectoryRelay, deviceId: string) => {
         const accepted = relayOrigin(relay.publicUrl)
@@ -230,6 +232,7 @@ export async function startDirectoryRuntime(
       return deviceId === '' ? undefined : deviceId
     },
     accountUserId: async () => (await account.getBusinessSession())?.userId,
+    now: () => Date.now() + clockOffsetMs,
     issueDevice: async (phoneName, origin) => {
       const issued = await issueDevice(phoneName)
       return { token: issued.token, origin, host: new URL(origin).host }

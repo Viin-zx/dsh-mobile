@@ -1,4 +1,4 @@
-import { X509Certificate } from 'node:crypto'
+import { createHash, generateKeyPairSync, sign, X509Certificate } from 'node:crypto'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -33,8 +33,9 @@ interface WireRequest {
   readonly body: Record<string, unknown>
 }
 
-async function wireServer() {
+async function wireServer(options: { now?: () => number, pairPublicKey?: string } = {}) {
   const requests: WireRequest[] = []
+  const now = options.now ?? (() => 1_763_000_000_000)
   const relay = {
     subdomain: 'dev-test1234',
     publicUrl: 'https://dev-test1234.relay.mauwork.test',
@@ -51,13 +52,19 @@ async function wireServer() {
       response.setHeader('content-type', 'application/json')
       if (request.url === '/mio/client/v1/mobile/devices/register') {
         response.end(JSON.stringify({
-          code: 200, msg: '', data: { deviceId: parsed.deviceId, serverTime: 1_763_000_000_000, relay },
+          code: 200, msg: '', data: { deviceId: parsed.deviceId, serverTime: now(), relay },
         }))
         return
       }
       if (request.url === '/mio/client/v1/mobile/devices/heartbeat') {
         response.end(JSON.stringify({
-          code: 200, msg: '', data: { known: true, serverTime: 1_763_000_001_000, account: 'active', relay },
+          code: 200, msg: '', data: { known: true, serverTime: now() + 1_000, account: 'active', relay },
+        }))
+        return
+      }
+      if (request.url === '/mio/client/v1/mobile/pair-key' && options.pairPublicKey !== undefined) {
+        response.end(JSON.stringify({
+          code: 200, msg: '', data: { keys: [{ kid: 'k1', alg: 'EdDSA', publicKey: options.pairPublicKey }] },
         }))
         return
       }
@@ -313,6 +320,86 @@ describe('directory runtime', () => {
       account.deliver({ status: 'signed-in' })
       await new Promise(resolve => setTimeout(resolve, 20))
       expect(wire.requests).toHaveLength(seen)
+    } finally {
+      await wire.close()
+    }
+  })
+
+  it('accepts a valid ticket when the local clock runs two minutes ahead', async () => {
+    const home = await root()
+    const backend = generateKeyPairSync('ed25519')
+    const phone = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+    const backendNow = () => Date.now() - 120_000
+    const pairPublicKey = (backend.publicKey.export({ format: 'der', type: 'spki' }) as Buffer).toString('base64url')
+    const phoneKey = (phone.publicKey.export({ format: 'der', type: 'spki' }) as Buffer).toString('base64url')
+    const wire = await wireServer({ now: backendNow, pairPublicKey })
+    const origin = 'https://192.168.1.20:3445'
+    try {
+      const runtime = await startDirectoryRuntime(
+        {
+          get: name => name === 'mioAccount'
+            ? {
+                async getBusinessSession() { return { token: 'at-1', userId: '1001' } },
+                getBusinessBaseUrl() { return wire.baseUrl },
+                watch(signal: AbortSignal): AsyncIterable<HostAccountSnapshot> {
+                  return {
+                    [Symbol.asyncIterator]: () => ({
+                      next(): Promise<IteratorResult<HostAccountSnapshot>> {
+                        return new Promise(resolve => {
+                          signal.addEventListener('abort', () => {
+                            resolve({ done: true, value: undefined })
+                          }, { once: true })
+                        })
+                      },
+                    }),
+                  }
+                },
+              }
+            : undefined,
+        },
+        {
+          stateFile: join(home, 'mobile-access', 'state.json'),
+          config: directoryConfig(),
+          clientVersion: '0.8.16',
+          platform: 'win32',
+          logger: logger().log,
+          gateway: {
+            lanPort: () => undefined,
+            certFile: () => undefined,
+            issueDevice: async () => ({ token: 'device-token' }),
+          },
+        },
+      )
+      if (runtime === undefined) throw new Error('expected a runtime')
+      await runtime.ready
+      const deviceId = runtime.status().deviceId
+      if (deviceId === '') throw new Error('expected a registered device')
+
+      const encode = (value: unknown) => Buffer.from(JSON.stringify(value), 'utf8').toString('base64url')
+      const issuedAt = Math.floor(backendNow() / 1_000)
+      const header = encode({ alg: 'EdDSA', kid: 'k1', typ: 'JWT' })
+      const payload = encode({
+        v: 1, tid: 'ticket-skew', uid: '1001', hid: deviceId, pid: 'phone-1', pk: phoneKey,
+        iat: issuedAt, exp: issuedAt + 120,
+      })
+      const signingInput = Buffer.from(`${header}.${payload}`, 'ascii')
+      const ticket = `${header}.${payload}.${sign(null, signingInput, backend.privateKey).toString('base64url')}`
+      const timestamp = backendNow()
+      const digest = createHash('sha256').update(ticket, 'utf8').digest('hex')
+      const signature = sign('sha256', Buffer.from(`${digest}|phone-1|${String(timestamp)}`, 'utf8'), phone.privateKey)
+        .toString('base64url')
+      const pairing = runtime.pairing()
+      if (pairing === undefined) throw new Error('expected pairing endpoints')
+
+      const decision = await pairing.redeem({
+        ticket, phoneDeviceId: 'phone-1', phoneName: 'Pixel 9', phonePublicKey: phoneKey, timestamp, signature,
+      }, origin)
+
+      expect(decision).toMatchObject({
+        kind: 'granted',
+        credential: { token: 'device-token', origin, host: '192.168.1.20:3445' },
+      })
+      await runtime.stop()
     } finally {
       await wire.close()
     }
