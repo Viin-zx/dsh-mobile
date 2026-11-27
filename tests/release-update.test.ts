@@ -89,10 +89,8 @@ describe('profile-local release updates', () => {
       expect(status.androidDownloadUrl).toBe(bundledApkUrl)
       expect(status.androidCompatBytes).toBeUndefined()
       finishAssets(Response.json({ assets: [null, 4, { name: `dsh-mobile-android-v${bundledApp.version}.apk`, size: -1 },
-        { name: `dsh-mobile-android-v${bundledApp.version}.apk`, size: 1234 },
-        { name: `dsh-mobile-android-v${bundledApp.version}-iroh.apk`, size: 1.5 }] }))
+        { name: `dsh-mobile-android-v${bundledApp.version}.apk`, size: 1234 }] }))
       await vi.waitFor(async () => expect((await manager.status()).androidCompatBytes).toBe(1234))
-      expect((await manager.status()).androidIrohBytes).toBeUndefined()
     } finally { await manager.dispose() }
   })
 

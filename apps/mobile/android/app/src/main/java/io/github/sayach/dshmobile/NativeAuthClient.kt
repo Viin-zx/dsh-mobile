@@ -104,20 +104,38 @@ internal object NativeAuthClient {
     ): NativeSession = post(
         origin,
         "/mobile-access/auth/native-pair",
-        JSONObject().put("token", token).put("label", "DeepSeek Harness Android"),
+        JSONObject().put("token", token).put("label", "Mauwork Android"),
         caCertificate,
         expectedInstanceId,
         cancellation,
         transport,
     ) { input -> parseNativeSessionResponse(input, origin, expectedInstanceId, requireDeviceCredential = true) }
 
+    /**
+     * Exchange a device token for a browser Session.
+     *
+     * An account-directory connection knows only the backend-reported leaf
+     * fingerprint before its first renew, so it passes `null` for the instance
+     * id and pins [leafFingerprint] instead of a CA.
+     *
+     * @param origin - exact gateway origin.
+     * @param deviceToken - credential issued for this origin.
+     * @param caCertificate - pinned CA for legacy pairing, or `null`.
+     * @param expectedInstanceId - known gateway instance id, or `null` on first contact.
+     * @param cancellation - optional physical cancellation.
+     * @param transport - request carrier.
+     * @param leafFingerprint - exact leaf SHA-256 to accept instead of a CA.
+     * @param timeouts - override for the per-origin connection budget.
+     */
     fun renew(
         origin: GatewayOrigin,
         deviceToken: String,
         caCertificate: ByteArray?,
-        expectedInstanceId: String,
+        expectedInstanceId: String?,
         cancellation: NativeConnectionCancellation? = null,
         transport: TransportEndpoint = LocalTransport,
+        leafFingerprint: String? = null,
+        timeouts: NativeAuthTimeouts? = null,
     ): NativeSession = post(
         origin,
         "/mobile-access/auth/native-renew",
@@ -126,6 +144,8 @@ internal object NativeAuthClient {
         expectedInstanceId,
         cancellation,
         transport,
+        leafFingerprint,
+        timeouts,
     ) { input -> parseNativeSessionResponse(input, origin, expectedInstanceId, requireDeviceCredential = false) }
 
     fun probe(
@@ -227,9 +247,11 @@ internal object NativeAuthClient {
         path: String,
         body: JSONObject,
         caCertificate: ByteArray?,
-        expectedInstanceId: String,
+        expectedInstanceId: String?,
         cancellation: NativeConnectionCancellation?,
         transport: TransportEndpoint,
+        leafFingerprint: String? = null,
+        timeouts: NativeAuthTimeouts? = null,
         parser: (InputStream) -> T,
     ): T {
         cancellation?.throwIfCancelled()
@@ -237,13 +259,17 @@ internal object NativeAuthClient {
             throw NativeAuthFailure(NativeAuthFailureKind.NETWORK)
         }
         val connection = transport.open(origin, path)
-        val timeouts = nativeAuthTimeouts(origin.host)
+        val budget = timeouts ?: nativeAuthTimeouts(origin.host)
         return withCancellableNativeConnection(connection, cancellation) {
             try {
-                if (caCertificate != null) connection.sslSocketFactory = PinnedTls.socketFactory(caCertificate)
+                if (leafFingerprint != null) {
+                    val trust = DirectoryServerTrust.LeafFingerprint(leafFingerprint)
+                    connection.sslSocketFactory = DirectoryTls.socketFactory(trust)
+                    DirectoryTls.hostnameVerifier(trust)?.let { connection.hostnameVerifier = it }
+                } else if (caCertificate != null) connection.sslSocketFactory = PinnedTls.socketFactory(caCertificate)
                 connection.requestMethod = "POST"
-                connection.connectTimeout = timeouts.authConnectMs
-                connection.readTimeout = timeouts.authReadMs
+                connection.connectTimeout = budget.authConnectMs
+                connection.readTimeout = budget.authReadMs
                 connection.instanceFollowRedirects = false
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json")
@@ -299,7 +325,7 @@ private val OPAQUE_TOKEN_PATTERN = Regex("^[A-Za-z0-9_-]{43}$")
 internal fun parseNativeSessionResponse(
     input: InputStream,
     origin: GatewayOrigin,
-    expectedInstanceId: String,
+    expectedInstanceId: String?,
     requireDeviceCredential: Boolean,
     now: Long = System.currentTimeMillis(),
 ): NativeSession {
@@ -316,11 +342,11 @@ internal fun parseNativeSessionResponse(
 private fun parseNativeSession(
     response: JSONObject,
     origin: GatewayOrigin,
-    expectedInstanceId: String,
+    expectedInstanceId: String?,
     requireDeviceCredential: Boolean,
     now: Long,
 ): NativeSession {
-    if (!INSTANCE_ID_PATTERN.matches(expectedInstanceId)) invalidNativeAuthResponse()
+    if (expectedInstanceId != null && !INSTANCE_ID_PATTERN.matches(expectedInstanceId)) invalidNativeAuthResponse()
     val expectedKeys = if (requireDeviceCredential) {
         setOf(
             "instanceId",
@@ -340,7 +366,7 @@ private fun parseNativeSession(
     if (actualKeys - "installationId" != expectedKeys) invalidNativeAuthResponse()
 
     val instanceId = requiredString(response, "instanceId", INSTANCE_ID_PATTERN)
-    if (instanceId != expectedInstanceId) invalidNativeAuthResponse()
+    if (expectedInstanceId != null && instanceId != expectedInstanceId) invalidNativeAuthResponse()
     val deviceId = requiredString(response, "deviceId", DEVICE_ID_PATTERN)
     val sessionToken = requiredString(response, "sessionToken", OPAQUE_TOKEN_PATTERN)
     val csrfToken = requiredString(response, "csrfToken", OPAQUE_TOKEN_PATTERN)

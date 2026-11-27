@@ -34,7 +34,7 @@ try {
   const previous = process.env.DSH_BOOT_SMOKE_PREVIOUS_MOBILE_TARBALL
   if (previous !== undefined) {
     const previousManifest = await packedManifest(previous)
-    assert.equal(previousManifest.name, 'dsh-mobile')
+    assert.equal(previousManifest.name, manifest.name)
     assert.notEqual(previousManifest.version, manifest.version)
     await runPackagingCommand(process.execPath, [dshBin, 'plugin', '--profile', 'web', 'add', resolve(previous), '--ignore-scripts'], profile, { DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1' })
   }
@@ -48,20 +48,20 @@ try {
     if (!response.ok || body.result?.ok !== true) throw new Error(`Plugin-manager RPC failed: ${JSON.stringify(body)}`)
     return body.result.value
   }, { method, args })
-  const installed = await rpc('installBundle', registryInstallation ? { spec: `dsh-mobile@${manifest.version}`, options: { registry: registry.origin } } : { spec: resolve(tarball) })
+  const installed = await rpc('installBundle', registryInstallation ? { spec: `${manifest.name}@${manifest.version}`, options: { registry: registry.origin } } : { spec: resolve(tarball) })
   assert.equal(installed.packageResult?.exitCode, 0, JSON.stringify(installed))
   if (previous === undefined) assert.equal(installed.application, 'applied', JSON.stringify(installed))
   else assert.ok(['applied', 'restart-required'].includes(installed.application), JSON.stringify(installed))
   assert.equal(installed.error, undefined)
   if (registryInstallation) {
-    assert.ok(registry.requests.includes('/dsh-mobile'))
-    assert.ok(registry.requests.includes(`/dsh-mobile/-/dsh-mobile-${manifest.version}.tgz`))
+    assert.ok(registry.requests.includes(`/${manifest.name}`) || registry.requests.includes(`/${manifest.name.replace('/', '%2f')}`))
+    assert.ok(registry.requests.includes(`/${manifest.name}/-/mobile-access-${manifest.version}.tgz`))
   }
-  const mobile = join(profile, 'node_modules', 'dsh-mobile')
+  const mobile = join(profile, 'node_modules', ...manifest.name.split('/'))
   await assertProfileComponents(mobile)
   const profileManifest = JSON.parse(await readFile(join(profile, 'package.json'), 'utf8'))
-  assert.ok(profileManifest.dsh.profile.bundles.includes('dsh-mobile'))
-  assert.ok(profileManifest.dependencies['dsh-mobile'])
+  assert.ok(profileManifest.dsh.profile.bundles.includes(manifest.name))
+  assert.ok(profileManifest.dependencies[manifest.name])
   const require = createRequire(join(mobile, 'packages', 'question-fixes', 'package.json'))
   assert.ok(require.resolve('dsh-mobile-question-fixes').includes('packages'))
   const lockfile = await readFile(join(profile, 'pnpm-lock.yaml'), 'utf8')

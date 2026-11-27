@@ -6,19 +6,13 @@ The Android launcher whale-mark variants were contributed by [@abworks-dev in PR
 
 ## Runtime components
 
-DSH Mobile includes platform-specific Funnel helpers for Windows x64, Linux x64/arm64 and macOS x64/arm64, all built from the source in `native/funnel-host`. They use [Tailscale tsnet](https://pkg.go.dev/tailscale.com/tsnet) `v1.102.3`, distributed under the BSD 3-Clause license. Each helper ships as its own optional npm package (`dsh-mobile-funnel-<platform>-<arch>`), and npm installs only the one matching the machine's own platform and architecture, so an install carries a single helper instead of all five.
 
-The exact statically linked Go module versions and complete license and notice texts are generated from the Windows x64 helper into `FUNNEL_THIRD_PARTY_LICENSES.txt` by `scripts/funnel-third-party-licenses.mjs`; that generator reads only `packages/funnel-win32-x64/dsh-mobile-funnel-win32-x64.exe` and records only that executable's SHA-256. The file is included in the main npm package, not in the per-platform packages, because the recorded digest names that one binary and would be a false statement beside any other. All five helpers are built from the same `native/funnel-host` sources and the same `go.mod`, so the module list is identical; the other four helpers' embedded module metadata is not read by that generator and must be verified separately before publishing a change under `native/funnel-host`.
 
-The optional cpolar component is not included in the npm package or Android App. When a user explicitly chooses cpolar installation, DSH Mobile downloads the pinned official archive shown in the UI, verifies its size and SHA-256 digest, and stores it only under the user's DSH Mobile data directory. cpolar remains subject to its [terms of service](https://www.cpolar.com/tos).
 
-The optional [FRP](https://github.com/fatedier/frp) client is not included in the npm package or Android App. When a user explicitly chooses self-hosted FRP installation, DSH Mobile downloads the pinned official `frpc` 0.70.1 archive, verifies its origin, exact size, SHA-256 digest, archive paths, and executable version, then stores only `frpc` under the user's DSH Mobile data directory. FRP is distributed under the Apache License 2.0.
+The account-directory relay uses the [FRP](https://github.com/fatedier/frp) client (`frpc`) when a platform binary is supplied beside the package; the plugin never downloads it. FRP is distributed under the Apache License 2.0.
 
-The optional [cloudflared](https://github.com/cloudflare/cloudflared) client is not included in the npm package or Android App. When a user explicitly chooses cloudflared installation, DSH Mobile downloads the pinned official release asset for the supported host platform (version recorded in `src/cloudflared-component.ts`), verifies its exact size and SHA-256 digest, and stores it only under the user's DSH Mobile data directory. The client is started with automatic updates disabled. Quick tunnels do not require account credentials; named tunnels use an operator-supplied connector token stored in the plugin's private directory. cloudflared is distributed under the Apache License 2.0; use of Cloudflare's quick tunnels remains subject to Cloudflare's [website terms](https://www.cloudflare.com/website-terms/).
 
-The optional managed Caddy component is not included in the npm package or Android App. Since plugin 0.6.9, users on Windows/Linux x64 can explicitly confirm an on-demand download of the fixed [DSH Mobile component distribution](https://github.com/saya-ch/dsh-mobile/releases/tag/caddy-component-2.11.7-tencentcloud-0.4.3-r1); its source, exact size and SHA-256 are pinned in the plugin. This distribution builds [Caddy v2.11.7](https://github.com/caddyserver/caddy/blob/v2.11.7/LICENSE), under Apache License 2.0, with [caddy-dns/tencentcloud v0.4.3](https://github.com/caddy-dns/tencentcloud/blob/v0.4.3/LICENSE), under the MIT License. The component release supplies each platform's exact embedded dependency manifest, Go build metadata and complete third-party license/notice texts as separate assets. It is a DSH Mobile build, not an upstream Caddy release or a dynamically generated download. Existing user-managed proxies are separate from this optional component.
 
-The experimental Rust transport is adapted from [dsh-mobile-iroh](https://github.com/saya-ch/dsh-mobile-iroh), copyright 2026 Guangqi Zhang, under the MIT License, and the host baseline preserves zexadev's MIT-licensed dsh-tether attribution. The source notices and complete licenses are retained under `native/iroh-host/` and included with the npm package. The optional sidecar is not bundled: explicit installation reuses a verified companion copy or downloads the size- and SHA-256-pinned companion release payload. Enabling the channel alone does not download it.
 
 The npm package declares direct runtime dependencies on Schemastery (`@deepseek-ai/schemastery`, upstream [shigma/schemastery](https://github.com/shigma/schemastery)) `^3.18.1`, [@noble/hashes](https://github.com/paulmillr/noble-hashes) `2.4.0`, [bonjour-service](https://github.com/onlxltd/bonjour-service) `1.4.4`, [eventsource-parser](https://github.com/rexxars/eventsource-parser) `4.1.3`, [qrcode](https://github.com/soldair/node-qrcode) `^1.5.4`, [selfsigned](https://github.com/jfromaniello/selfsigned) `^5.5.0`, [ws](https://github.com/websockets/ws) `8.22.0`, and [Zod](https://zod.dev/) `4.6.7`. These packages are distributed under the MIT License; the release checkout's exact transitive versions appear in the attached CycloneDX npm SBOM. This direct-dependency list and its declared version ranges are checked by `npm run check:notices`.
 
@@ -52,10 +46,9 @@ full:
 
 Both APK variants bundle this notice at `assets/THIRD_PARTY_NOTICES.txt`, based on
 the published companion package with both transport source licenses and the MIT
-text for Windows build dependency `winapi-util` added from their sources. `node scripts/check-iroh-notices.mjs`
-checks coverage of each Android ABI's normal/build graph. When `native/Cargo.lock`
-changes, regenerate the notice and replace this asset so the shipped texts stay current. See the [iroh
-guide](docs/IROH.en.md) for the full and compatibility APK requirements.
+text for Windows build dependency `winapi-util` added from their sources. When
+`native/Cargo.lock` changes, regenerate the notice and replace this asset so the
+shipped texts stay current.
 
 ## Notification identity hashing
 

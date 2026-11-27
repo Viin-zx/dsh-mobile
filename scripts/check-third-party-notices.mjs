@@ -14,7 +14,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const REQUIRED_PACKAGE_FILES = Object.freeze(['THIRD_PARTY_NOTICES.md', 'FUNNEL_THIRD_PARTY_LICENSES.txt'])
+const REQUIRED_PACKAGE_FILES = Object.freeze(['THIRD_PARTY_NOTICES.md'])
 
 /** Collapse inline-code markers and whitespace so one declared range compares as a token. */
 function normalize(text) {

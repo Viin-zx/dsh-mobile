@@ -3,7 +3,7 @@ import { installCustomAssets, startExtensionChangeStream } from '../src/client.j
 import { installMobileConnectionRecovery, type MobileConnectionState } from '../src/client-recovery.js'
 import { createMobileAssetLoadReporter, ownsMobileCustomization, readMobileAssetText } from '../src/mobile-custom-assets.js'
 import { ensureMobileGatewayMarker } from '../src/mobile-compat-bootstrap.js'
-import { EXTENSION_LIMITS, LEGACY_CUSTOM_ASSET_LIMIT } from '../src/extension-limits.js'
+import { CUSTOM_ASSET_LIMITS, LEGACY_CUSTOM_ASSET_LIMIT } from '../src/mobile-custom-assets.js'
 
 const cleanups: Array<() => void> = []
 afterEach(() => {
@@ -495,10 +495,10 @@ describe('mobile customization ownership and safe diagnostics', () => {
     const activate = vi.fn()
     vi.stubGlobal('__mobileLargeActivate', activate)
     const scriptBase = 'window.dshMobile.define({apiVersion:1,id:"large",activate(){globalThis.__mobileLargeActivate();}});'
-    const script = scriptBase + '/*' + 'x'.repeat(EXTENSION_LIMITS.script - scriptBase.length - 4) + '*/'
-    const css = '/*' + 'x'.repeat(EXTENSION_LIMITS.css - 4) + '*/'
-    expect(new TextEncoder().encode(script).byteLength).toBe(EXTENSION_LIMITS.script)
-    expect(new TextEncoder().encode(css).byteLength).toBe(EXTENSION_LIMITS.css)
+    const script = scriptBase + '/*' + 'x'.repeat(CUSTOM_ASSET_LIMITS.script - scriptBase.length - 4) + '*/'
+    const css = '/*' + 'x'.repeat(CUSTOM_ASSET_LIMITS.css - 4) + '*/'
+    expect(new TextEncoder().encode(script).byteLength).toBe(CUSTOM_ASSET_LIMITS.script)
+    expect(new TextEncoder().encode(css).byteLength).toBe(CUSTOM_ASSET_LIMITS.css)
     expect(css.length).toBeGreaterThan(LEGACY_CUSTOM_ASSET_LIMIT)
     vi.stubGlobal('fetch', (path: string) => {
       if (path.endsWith('/manifest')) return Promise.resolve(Response.json({ protocol: 1, legacy: { scriptRevision: '', styleRevision: '' },
@@ -529,7 +529,7 @@ describe('mobile customization ownership and safe diagnostics', () => {
     const { page, warn } = environment()
     const cancelled = vi.fn()
     const resource = new Response(new ReadableStream({
-      start(controller) { controller.enqueue(new Uint8Array(EXTENSION_LIMITS[kind] + 1)) },
+      start(controller) { controller.enqueue(new Uint8Array(CUSTOM_ASSET_LIMITS[kind] + 1)) },
       cancel: cancelled,
     }))
     vi.stubGlobal('fetch', (path: string) => {

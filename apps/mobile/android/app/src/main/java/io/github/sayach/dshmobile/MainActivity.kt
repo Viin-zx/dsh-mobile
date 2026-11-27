@@ -137,6 +137,9 @@ class MainActivity : Activity() {
 
     private data class StagedBrowser(val browser: WebView, val bridge: NativeBridge)
 
+    /** The computer and credential behind the open browser, so recovery can re-list and re-pair. */
+    private data class DirectorySession(val computer: DirectoryComputer, val connection: DirectoryConnection)
+
     private val preferences by lazy { getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE) }
     private val lanCredentialStore by lazy { DeviceCredentialStore(this, "lan") }
     private val remoteCredentialStore by lazy { DeviceCredentialStore(this, "remote") }
@@ -147,6 +150,7 @@ class MainActivity : Activity() {
     private var bootAssetCache: BootAssetCache? = null
     private var legacyStorageUnavailable = false
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val directoryExecutor = Executors.newSingleThreadExecutor()
     private val restoreExecutor = Executors.newFixedThreadPool(3)
     private val restoreWorkGate = NativeRestoreWorkGate<String>(restoreExecutor)
     // Reserve bounded probe capacity: two slow status jobs plus LAN renewal may occupy restoreExecutor.
@@ -265,6 +269,37 @@ class MainActivity : Activity() {
     private var deviceListStatus: TextView? = null
     private var deviceUndoPopup: PopupWindow? = null
     private var deviceListVisible = false
+    private val accountStore by lazy { AccountSessionStore(this) }
+    private val accountApi by lazy { AccountApi(BuildConfig.ACCOUNT_BASE_URL, PhoneIdentity.deviceId(this)) }
+    private val directoryStore by lazy { DirectoryConnectionStore(this) }
+    private val phoneKeySigner by lazy { AndroidPhoneKeySigner() }
+    private val directorySessionRenewer = NativeDirectorySessionRenewer()
+    private val directoryConnector by lazy {
+        DirectoryConnector(
+            requestTicket = { token, hostDeviceId, name, publicKey ->
+                accountApi.pairTicket(token, hostDeviceId, name, publicKey)
+            },
+            pairing = DirectoryPairingApi(),
+            renew = NativeDirectorySessionRenewer(),
+        )
+    }
+    private var accountSession: AccountSession? = null
+    private var accountScreenGeneration = 0
+    private var directoryConnectCancellation: java.util.concurrent.atomic.AtomicBoolean? = null
+    private var directoryGeneration = 0
+    private var directorySession: DirectorySession? = null
+    private var directoryRenewalCancellation: java.util.concurrent.atomic.AtomicBoolean? = null
+    private var directoryRecoveryCancellation: java.util.concurrent.atomic.AtomicBoolean? = null
+    private var myComputersVisible = false
+    private var myComputersGeneration = 0
+    private var myComputersAutoRefresh: Runnable? = null
+    private var myComputersList: LinearLayout? = null
+    private var myComputersStatus: TextView? = null
+    private var myComputersCancel: Button? = null
+    private var directoryWaitTicker: Runnable? = null
+    private var myComputersStatusOwnedByDirectory = false
+    private var myComputersStatusError = false
+    private val accountHandler = Handler(Looper.getMainLooper())
     private var rendererCrashTimes: List<Long> = emptyList()
     private var backRequestGeneration = 0
     private var backRequestPending = false
@@ -431,6 +466,7 @@ class MainActivity : Activity() {
         webView?.onResume()
         window.decorView.requestApplyInsets()
         if (deviceListVisible && showingSetup) refreshDeviceStatuses(pairedDeviceStore.load())
+        if (myComputersVisible && showingSetup) loadMyComputers()
         startIrohStatusMonitor()
         // Back from the unknown-sources Settings screen: if the grant is now in place,
         // resume the pending in-app download instead of making the user tap through again.
@@ -497,6 +533,7 @@ class MainActivity : Activity() {
         sameHostRestoreAttempt = null
         sameHostConfirmation?.dismiss()
         pauseDeviceListRefresh()
+        stopMyComputersAutoRefresh()
         cancelPendingWebBack()
         nativeBridge?.updateKeyboardState(NativeKeyboardState(false, false))
         // A floating window must keep drawing the page; only a real background pause stops it.
@@ -507,6 +544,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         cancelBackdropAnimators()
+        accountHandler.removeCallbacksAndMessages(null)
         stopIrohTransport()
         irohController.close()
         withdrawConnectionAttempt()
@@ -524,10 +562,11 @@ class MainActivity : Activity() {
         }
         ioExecutor.shutdownNow()
         restoreExecutor.shutdownNow()
+        directoryExecutor.shutdownNow()
         sameHostProbeExecutor.shutdownNow()
         // A cancelled worker may register its final disconnect after Activity teardown.
         Thread({
-            for (executor in listOf(ioExecutor, restoreExecutor, sameHostProbeExecutor)) {
+            for (executor in listOf(ioExecutor, restoreExecutor, directoryExecutor, sameHostProbeExecutor)) {
                 while (!executor.awaitTermination(1, java.util.concurrent.TimeUnit.DAYS)) Unit
             }
             connectionCancellationExecutor.shutdown()
@@ -1060,6 +1099,7 @@ class MainActivity : Activity() {
 
     /** Render the stable device-management root used when more than one computer is paired. */
     private fun showDeviceList() {
+        dismissAccountScreens()
         withdrawConnectionAttempt()
         stopDeviceListRefresh()
         invalidateRestoreAttempts()
@@ -1078,6 +1118,12 @@ class MainActivity : Activity() {
         deviceListStatus = screen.subtitle?.apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
+        screen.header.addView(
+            toolbarIconButton(R.drawable.ic_person, R.string.account_settings_title).apply {
+                setOnClickListener { openAccount() }
+            },
+            LinearLayout.LayoutParams(dp(48), dp(48)),
+        )
         screen.header.addView(
             toolbarIconButton(R.drawable.ic_settings, R.string.device_list_settings).apply {
                 setOnClickListener { showSettings() }
@@ -1197,6 +1243,28 @@ class MainActivity : Activity() {
             },
         )
 
+        // Account, scan fallback and build identity: settings is the one place a user
+        // can reach them without hunting for the header person icon.
+        val accountGroup = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassSurface(R.color.app_card_fill, UiTokens.cardRadius)
+        }
+        fun accountDivider() = accountGroup.addView(
+            fadingDivider(),
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                leftMargin = dp(66)
+                rightMargin = dp(UiTokens.gapLg)
+            },
+        )
+        accountGroup.addView(settingsRow(R.drawable.ic_person, R.string.account_settings_title) { openAccount() })
+        accountDivider()
+        accountGroup.addView(settingsRow(R.drawable.ic_qr_scan, R.string.my_computers_scan) { openScanner() })
+        accountDivider()
+        accountGroup.addView(
+            settingsRow(R.drawable.ic_settings, R.string.settings_about, "v" + BuildConfig.VERSION_NAME) { showAbout() },
+        )
+        screen.content.addView(accountGroup, fullWidth())
+
         val group = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = glassSurface(R.color.app_card_fill, UiTokens.cardRadius)
@@ -1231,7 +1299,7 @@ class MainActivity : Activity() {
         group.addView(
             settingsRow(R.drawable.ic_refresh, R.string.check_for_updates, "v" + BuildConfig.VERSION_NAME) { checkForAppUpdate() },
         )
-        screen.content.addView(group, fullWidth())
+        screen.content.addView(group, fullWidth().apply { topMargin = dp(UiTokens.gapLg) })
 
         // Destructive and rare, so it sits apart from the switches that are used often.
         val dangerGroup = LinearLayout(this).apply {
@@ -1242,6 +1310,850 @@ class MainActivity : Activity() {
             settingsRow(R.drawable.ic_delete, R.string.clear_site_data, danger = true) { confirmClearSiteData() },
         )
         screen.content.addView(dangerGroup, fullWidth().apply { topMargin = dp(UiTokens.gapLg) })
+    }
+
+    /** Build identity the app can state about itself without a network round trip. */
+    private fun showAbout() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.settings_about)
+            .setMessage(getString(R.string.about_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE))
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+    }
+
+    /** Account entry point: signed-in users land on the summary, others on the sign-in form. */
+    private fun openAccount() {
+        if (isFinishing || isDestroyed) return
+        accountSession = when (val read = withCredentialStorage { accountStore.read() }) {
+            null -> return
+            is CredentialRead.Loaded -> read.value
+            CredentialRead.Absent -> null
+            CredentialRead.Unreadable -> {
+                showCredentialStorageFailure()
+                return
+            }
+        }
+        if (accountSession == null) showAccountLogin() else showAccountSettings()
+    }
+
+    /** Leaving an account screen drops its timers before the next screen claims the content area. */
+    private fun dismissAccountScreens() {
+        accountScreenGeneration++
+        accountHandler.removeCallbacksAndMessages(null)
+        myComputersAutoRefresh = null
+        myComputersVisible = false
+        myComputersGeneration++
+        myComputersList = null
+        myComputersStatus = null
+        myComputersCancel = null
+        cancelDirectoryConnect()
+    }
+
+    /** Leaving the computer list abandons its in-flight approval wait. */
+    private fun cancelDirectoryConnect() {
+        val token = directoryConnectCancellation ?: return
+        directoryConnectCancellation = null
+        directoryGeneration++
+        token.set(true)
+        stopDirectoryWaitTicker()
+        myComputersStatusError = false
+        myComputersCancel?.visibility = View.GONE
+        myComputersStatus?.visibility = View.GONE
+    }
+
+    /**
+     * Show the approval window counting down in the status line while the computer decides.
+     *
+     * @param status - the list's shared status line.
+     * @param name - computer display name as reported by the backend.
+     * @param expiresAt - epoch milliseconds when the pending approval stops being valid.
+     */
+    private fun showDirectoryApprovalWait(status: TextView, name: String, expiresAt: Long) {
+        stopDirectoryWaitTicker()
+        myComputersCancel?.visibility = View.VISIBLE
+        val ticker = object : Runnable {
+            override fun run() {
+                if (!myComputersVisible || directoryConnectCancellation == null) return
+                val remaining = DirectoryConnectPolicy.approvalRemainingSeconds(expiresAt, System.currentTimeMillis())
+                showStatus(status, getString(R.string.directory_waiting_approval, name, remaining))
+                if (remaining > 0) accountHandler.postDelayed(this, 1_000)
+            }
+        }
+        directoryWaitTicker = ticker
+        ticker.run()
+    }
+
+    private fun stopDirectoryWaitTicker() {
+        directoryWaitTicker?.let(accountHandler::removeCallbacks)
+        directoryWaitTicker = null
+    }
+
+    private fun stopMyComputersAutoRefresh() {
+        myComputersAutoRefresh?.let(accountHandler::removeCallbacks)
+        myComputersAutoRefresh = null
+    }
+
+    private fun accountFailureMessage(error: Throwable): String {
+        val resource = when ((error as? AccountFailure)?.kind) {
+            AccountFailureKind.NETWORK -> R.string.account_error_network
+            AccountFailureKind.TIMEOUT -> R.string.account_error_timeout
+            AccountFailureKind.UNAUTHORIZED, AccountFailureKind.BAD_CREDENTIALS -> R.string.account_error_credentials
+            AccountFailureKind.RATE_LIMITED -> R.string.account_error_rate_limited
+            AccountFailureKind.ACCOUNT_INACTIVE -> R.string.account_error_inactive
+            AccountFailureKind.SERVER -> R.string.account_error_server
+            AccountFailureKind.DEVICE_NOT_FOUND, AccountFailureKind.DEVICE_OFFLINE,
+            AccountFailureKind.INVALID_RESPONSE, null -> R.string.account_error_unexpected
+        }
+        return getString(resource)
+    }
+
+    /** Strip separators and an optional +86 prefix; the API always sends +86. */
+    private fun normalizedPhone(raw: String): String? {
+        val digits = raw.filter { it.isDigit() }
+        val local = if (digits.length == 13 && digits.startsWith("86")) digits.substring(2) else digits
+        return local.takeIf { it.length in 6..15 }
+    }
+
+    private fun showAccountLogin(
+        usePassword: Boolean = false,
+        phonePrefill: String = "",
+        notice: CharSequence? = null,
+    ) {
+        dismissAccountScreens()
+        deviceListVisible = false
+        deviceListStatus = null
+        stopDeviceListRefresh()
+        val screen = createSetupScreen(
+            R.string.account_login_title,
+            R.string.account_login_intro,
+            back = ::showDeviceList,
+            depth = 1,
+        )
+        setupBackAction = ::showDeviceList
+        val generation = accountScreenGeneration
+        var challenge: SmsChallenge? = null
+
+        val phoneError = inlineError()
+        val phoneField = field(
+            R.string.account_phone_hint,
+            InputType.TYPE_CLASS_PHONE,
+            EditorInfo.IME_ACTION_NEXT,
+            52,
+            R.string.account_phone_label,
+        )
+        phoneField.setText(phonePrefill)
+        onFieldEdited(phoneField) { clearInlineError(phoneField, phoneError) }
+        screen.content.addView(phoneField, fullWidth())
+        screen.content.addView(phoneError, fullWidth())
+
+        val sendCode = if (usePassword) {
+            null
+        } else {
+            secondaryButton(R.string.account_send_code, 48) { }
+        }
+        if (sendCode != null) {
+            screen.content.addView(sendCode, fullWidth().apply { topMargin = dp(UiTokens.gap) })
+        }
+
+        val codeField = if (usePassword) {
+            null
+        } else {
+            field(
+                R.string.account_code_hint,
+                InputType.TYPE_CLASS_NUMBER,
+                EditorInfo.IME_ACTION_DONE,
+                52,
+                R.string.account_code_label,
+            )
+        }
+        val codeError = if (usePassword) null else inlineError()
+        if (codeField != null && codeError != null) {
+            onFieldEdited(codeField) { clearInlineError(codeField, codeError) }
+            screen.content.addView(codeField, fullWidth().apply { topMargin = dp(UiTokens.gap) })
+            screen.content.addView(codeError, fullWidth())
+        }
+
+        val passwordField = if (usePassword) {
+            field(
+                R.string.account_password_hint,
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                EditorInfo.IME_ACTION_DONE,
+                52,
+                R.string.account_password_label,
+            ).apply { transformationMethod = PasswordTransformationMethod.getInstance() }
+        } else {
+            null
+        }
+        val passwordError = if (usePassword) inlineError() else null
+        if (passwordField != null && passwordError != null) {
+            onFieldEdited(passwordField) { clearInlineError(passwordField, passwordError) }
+            screen.content.addView(passwordField, fullWidth().apply { topMargin = dp(UiTokens.gap) })
+            screen.content.addView(passwordError, fullWidth())
+        }
+
+        val status = statusLine()
+        val signIn = primaryButton(R.string.account_sign_in, 54) { }
+
+        fun submit(block: () -> AccountSession) {
+            signIn.isEnabled = false
+            signIn.setText(R.string.account_signing_in)
+            ioExecutor.execute {
+                val result = runCatching(block)
+                runOnUiThread {
+                    if (generation != accountScreenGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                    signIn.isEnabled = true
+                    signIn.setText(R.string.account_sign_in)
+                    val session = result.getOrElse { error ->
+                        showStatus(status, accountFailureMessage(error), error = true)
+                        return@runOnUiThread
+                    }
+                    if (withCredentialStorage { accountStore.save(session); session } == null) return@runOnUiThread
+                    accountSession = session
+                    showAccountSettings()
+                }
+            }
+        }
+
+        signIn.setOnClickListener {
+            val phone = normalizedPhone(phoneField.text.toString())
+            if (phone == null) {
+                showInlineError(phoneField, phoneError, getString(R.string.account_phone_invalid))
+                return@setOnClickListener
+            }
+            clearInlineError(phoneField, phoneError)
+            if (usePassword) {
+                val input = passwordField ?: return@setOnClickListener
+                val error = passwordError ?: return@setOnClickListener
+                val password = input.text.toString()
+                if (password.isEmpty()) {
+                    showInlineError(input, error, getString(R.string.account_password_required))
+                    return@setOnClickListener
+                }
+                clearInlineError(input, error)
+                submit { accountApi.loginWithPassword(phone, password) }
+            } else {
+                val input = codeField ?: return@setOnClickListener
+                val error = codeError ?: return@setOnClickListener
+                val current = challenge
+                if (current == null) {
+                    showInlineError(input, error, getString(R.string.account_code_not_sent))
+                    return@setOnClickListener
+                }
+                val code = input.text.toString().trim()
+                if (code.isEmpty()) {
+                    showInlineError(input, error, getString(R.string.account_code_required))
+                    return@setOnClickListener
+                }
+                clearInlineError(input, error)
+                submit { accountApi.loginWithSms(phone, current, code) }
+            }
+        }
+        screen.content.addView(signIn, fullWidth().apply { topMargin = dp(UiTokens.gapLg) })
+
+        val switchMode = TextView(this).apply {
+            setText(if (usePassword) R.string.account_use_sms else R.string.account_use_password)
+            textSize = UiTokens.bodySmallSp
+            setTextColor(getColor(R.color.app_on_accent_container))
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(14), dp(12), dp(14))
+            background = roundedRipple(Color.TRANSPARENT, UiTokens.controlRadius)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { showAccountLogin(!usePassword, phoneField.text.toString()) }
+        }
+        screen.content.addView(switchMode, fullWidth().apply { topMargin = dp(UiTokens.gapSm) })
+        screen.content.addView(status, fullWidth().apply { topMargin = dp(UiTokens.gapSm) })
+        notice?.let { showStatus(status, it) }
+
+        fun startCountdown(seconds: Int) {
+            val button = sendCode ?: return
+            val tick = object : Runnable {
+                var remaining = seconds
+                override fun run() {
+                    if (generation != accountScreenGeneration) return
+                    if (remaining <= 0) {
+                        button.isEnabled = true
+                        button.setText(R.string.account_send_code)
+                        return
+                    }
+                    button.setText(getString(R.string.account_send_code_wait, remaining))
+                    remaining--
+                    accountHandler.postDelayed(this, 1_000L)
+                }
+            }
+            accountHandler.post(tick)
+        }
+
+        fun requestCode() {
+            val button = sendCode ?: return
+            val phone = normalizedPhone(phoneField.text.toString())
+            if (phone == null) {
+                showInlineError(phoneField, phoneError, getString(R.string.account_phone_invalid))
+                return
+            }
+            clearInlineError(phoneField, phoneError)
+            button.isEnabled = false
+            ioExecutor.execute {
+                val result = runCatching { accountApi.requestSmsCode(phone) }
+                runOnUiThread {
+                    if (generation != accountScreenGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                    result.onSuccess {
+                        challenge = it
+                        showStatus(status, R.string.account_code_sent)
+                        startCountdown(it.retryAfterSeconds)
+                    }.onFailure {
+                        button.isEnabled = true
+                        showStatus(status, accountFailureMessage(it), error = true)
+                    }
+                }
+            }
+        }
+        sendCode?.setOnClickListener { requestCode() }
+    }
+
+    private fun showAccountSettings() {
+        dismissAccountScreens()
+        val session = accountSession ?: run {
+            showAccountLogin()
+            return
+        }
+        deviceListVisible = false
+        deviceListStatus = null
+        stopDeviceListRefresh()
+        val screen = createSetupScreen(R.string.account_settings_title, back = ::showDeviceList, depth = 1)
+        setupBackAction = ::showDeviceList
+
+        val user = session.user
+        val identity = when {
+            user.nickname.isNotEmpty() && user.maskedPhone.isNotEmpty() -> "${user.nickname} (${user.maskedPhone})"
+            user.nickname.isNotEmpty() -> user.nickname
+            user.maskedPhone.isNotEmpty() -> user.maskedPhone
+            else -> user.userId
+        }
+        screen.content.addView(
+            TextView(this).apply {
+                text = getString(R.string.account_signed_in_as, identity)
+                textSize = UiTokens.bodySp
+                setTextColor(getColor(R.color.app_secondary))
+            },
+            fullWidth().apply { topMargin = dp(UiTokens.gapSm) },
+        )
+
+        val group = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassSurface(R.color.app_card_fill, UiTokens.cardRadius)
+        }
+        group.addView(settingsRow(R.drawable.ic_computer, R.string.my_computers_title) { showMyComputers() })
+        screen.content.addView(group, fullWidth().apply { topMargin = dp(UiTokens.gapLg) })
+
+        val status = statusLine()
+        val signOutGroup = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassSurface(R.color.app_card_fill, UiTokens.cardRadius)
+        }
+        lateinit var signOutRow: View
+        signOutRow = settingsRow(R.drawable.ic_logout, R.string.account_sign_out, danger = true) {
+            performAccountSignOut(status, signOutRow)
+        }
+        signOutGroup.addView(signOutRow)
+        screen.content.addView(signOutGroup, fullWidth().apply { topMargin = dp(UiTokens.gapLg) })
+        screen.content.addView(status, fullWidth().apply { topMargin = dp(UiTokens.gap) })
+        screen.content.addView(
+            TextView(this).apply {
+                setText(R.string.account_sign_out_explanation)
+                textSize = UiTokens.captionSp
+                setTextColor(getColor(R.color.app_secondary))
+                setLineSpacing(dp(3).toFloat(), 1f)
+            },
+            fullWidth().apply { topMargin = dp(UiTokens.gapSm) },
+        )
+    }
+
+    /** Server logout is best-effort first: a network failure keeps the local token. */
+    private fun performAccountSignOut(status: TextView, row: View) {
+        val session = accountSession ?: return
+        if (!row.isEnabled) return
+        row.isEnabled = false
+        status.visibility = View.GONE
+        val generation = accountScreenGeneration
+        ioExecutor.execute {
+            val result = runCatching { accountApi.logout(session.accessToken) }
+            runOnUiThread {
+                if (generation != accountScreenGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                row.isEnabled = true
+                val failure = result.exceptionOrNull()
+                if (failure != null && (failure as? AccountFailure)?.kind != AccountFailureKind.UNAUTHORIZED) {
+                    showStatus(status, R.string.account_sign_out_failed, error = true)
+                    return@runOnUiThread
+                }
+                if (withCredentialStorage { accountStore.clear(); true } == null) return@runOnUiThread
+                accountSession = null
+                showAccountLogin()
+            }
+        }
+    }
+
+    private fun showMyComputers() {
+        dismissAccountScreens()
+        if (accountSession == null) {
+            showAccountLogin()
+            return
+        }
+        deviceListVisible = false
+        deviceListStatus = null
+        stopDeviceListRefresh()
+        val screen = createSetupScreen(R.string.my_computers_title, back = ::showAccountSettings, depth = 2)
+        setupBackAction = ::showAccountSettings
+        myComputersVisible = true
+        myComputersStatusOwnedByDirectory = false
+        myComputersStatusError = false
+        screen.header.addView(
+            toolbarTextButton(R.string.my_computers_scan) { openScanner() },
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48)).apply { rightMargin = dp(6) },
+        )
+        screen.header.addView(
+            toolbarIconButton(R.drawable.ic_refresh, R.string.my_computers_refresh).apply {
+                setOnClickListener { loadMyComputers(manual = true) }
+            },
+            LinearLayout.LayoutParams(dp(48), dp(48)),
+        )
+        val status = statusLine()
+        myComputersStatus = status
+        screen.content.addView(status, fullWidth())
+        val cancel = secondaryButton(R.string.connection_cancel, 48) { cancelDirectoryConnect() }
+        cancel.visibility = View.GONE
+        myComputersCancel = cancel
+        screen.content.addView(cancel, fullWidth().apply { topMargin = dp(UiTokens.gapSm) })
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        myComputersList = list
+        screen.content.addView(list, fullWidth().apply { topMargin = dp(UiTokens.gapSm) })
+        loadMyComputers()
+    }
+
+    private fun loadMyComputers(manual: Boolean = false) {
+        if (!myComputersVisible) return
+        val session = accountSession ?: return
+        myComputersAutoRefresh?.let(accountHandler::removeCallbacks)
+        myComputersAutoRefresh = null
+        // The status line doubles as connection progress; a refresh would overwrite it.
+        if (directoryConnectCancellation != null) {
+            scheduleMyComputersRefresh()
+            return
+        }
+        val list = myComputersList ?: return
+        val status = myComputersStatus ?: return
+        val generation = ++myComputersGeneration
+        myComputersStatusOwnedByDirectory = false
+        if (manual) myComputersStatusError = false
+        if (manual || list.childCount == 0) showStatus(status, R.string.my_computers_loading)
+        ioExecutor.execute {
+            val result = runCatching { accountApi.devices(session.accessToken) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed || !myComputersVisible || generation != myComputersGeneration) {
+                    return@runOnUiThread
+                }
+                val failure = result.exceptionOrNull()
+                if (failure != null) {
+                    if ((failure as? AccountFailure)?.kind == AccountFailureKind.UNAUTHORIZED) {
+                        expireAccountSession()
+                        return@runOnUiThread
+                    }
+                    showStatus(status, getString(R.string.my_computers_error, accountFailureMessage(failure)), error = true)
+                    return@runOnUiThread
+                }
+                if (!myComputersStatusOwnedByDirectory && !myComputersStatusError) status.visibility = View.GONE
+                renderMyComputers(result.getOrThrow())
+                scheduleMyComputersRefresh()
+            }
+        }
+    }
+
+    private fun renderMyComputers(computers: List<DirectoryComputer>) {
+        val list = myComputersList ?: return
+        list.removeAllViews()
+        if (computers.isEmpty()) {
+            list.addView(
+                TextView(this).apply {
+                    setText(R.string.my_computers_empty)
+                    textSize = UiTokens.bodySmallSp
+                    setTextColor(getColor(R.color.app_secondary))
+                    setLineSpacing(dp(3).toFloat(), 1f)
+                },
+                fullWidth().apply { topMargin = dp(UiTokens.gap) },
+            )
+            return
+        }
+        val group = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassSurface(R.color.app_surface, UiTokens.cardRadius)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        computers.forEachIndexed { index, computer ->
+            if (index > 0) {
+                group.addView(
+                    fadingDivider(),
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                        leftMargin = dp(16)
+                        rightMargin = dp(16)
+                    },
+                )
+            }
+            group.addView(computerRow(computer), fullWidth())
+        }
+        list.addView(group, fullWidth())
+    }
+
+    private fun computerRow(computer: DirectoryComputer): View {
+        val platform = getString(
+            when (computer.platform) {
+                "win32" -> R.string.computer_platform_windows
+                "darwin" -> R.string.computer_platform_macos
+                "linux" -> R.string.computer_platform_linux
+                else -> R.string.computer_platform_unknown
+            },
+        )
+        val statusText = if (computer.online) {
+            getString(R.string.computer_online)
+        } else {
+            getString(R.string.computer_status_combined, getString(R.string.computer_offline), lastSeenText(computer))
+        }
+        val name = computer.name.ifEmpty { platform }
+        val selectable = TypedValue()
+        theme.resolveAttribute(android.R.attr.selectableItemBackground, selectable, true)
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(UiTokens.gapLg), dp(14), dp(UiTokens.gapLg), dp(14))
+            contentDescription = getString(R.string.computer_accessibility, name, statusText)
+            isClickable = true
+            isFocusable = true
+            setBackgroundResource(selectable.resourceId)
+            setOnClickListener { startDirectoryConnection(computer) }
+        }
+        val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        details.addView(
+            TextView(this).apply {
+                text = name
+                textSize = UiTokens.itemTitleSp
+                setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(getColor(R.color.app_foreground))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            },
+        )
+        details.addView(
+            TextView(this).apply {
+                text = platform
+                textSize = UiTokens.captionSmallSp
+                setTextColor(getColor(R.color.app_secondary))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            },
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(3) },
+        )
+        details.addView(
+            TextView(this).apply {
+                text = statusText
+                textSize = UiTokens.captionSmallSp
+                val color = getColor(if (computer.online) R.color.app_success else R.color.app_secondary)
+                setTextColor(color)
+                setCompoundDrawablesWithIntrinsicBounds(
+                    GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(color)
+                        setSize(dp(8), dp(8))
+                    },
+                    null,
+                    null,
+                    null,
+                )
+                compoundDrawablePadding = dp(6)
+            },
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(5) },
+        )
+        row.addView(details, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        return row
+    }
+
+    private fun lastSeenText(computer: DirectoryComputer): String {
+        val age = lastSeenAge(computer.lastSeenAt, System.currentTimeMillis())
+            ?: return getString(R.string.computer_last_seen_never)
+        return when (age.unit) {
+            LastSeenUnit.JUST_NOW -> getString(R.string.computer_last_seen_now)
+            LastSeenUnit.MINUTES -> getString(R.string.computer_last_seen_minutes, age.count.toInt())
+            LastSeenUnit.HOURS -> getString(R.string.computer_last_seen_hours, age.count.toInt())
+            LastSeenUnit.DAYS -> getString(R.string.computer_last_seen_days, age.count.toInt())
+        }
+    }
+
+    /**
+     * Connect to one account-directory computer (plan §12.3).
+     *
+     * One flow at a time; progress and failures share the list's status line, and
+     * leaving the list cancels a waiting approval.
+     */
+    private fun startDirectoryConnection(computer: DirectoryComputer) {
+        if (directoryConnectCancellation != null) return
+        val account = accountSession ?: run { showAccountLogin(); return }
+        if (!myComputersVisible) return
+        val status = myComputersStatus ?: return
+        val generation = ++directoryGeneration
+        val cancellation = AtomicBoolean(false)
+        directoryConnectCancellation = cancellation
+        val displayName = computer.name.ifEmpty { getString(R.string.computer_platform_unknown) }
+        myComputersStatusOwnedByDirectory = true
+        myComputersStatusError = false
+        myComputersCancel?.visibility = View.GONE
+        showStatus(status, getString(R.string.directory_connecting, displayName))
+        directoryExecutor.execute {
+            val outcome = runCatching {
+                connectDirectory(computer, account.accessToken, cancellation)
+            }
+            runOnUiThread {
+                if (generation != directoryGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                directoryConnectCancellation = null
+                stopDirectoryWaitTicker()
+                myComputersCancel?.visibility = View.GONE
+                val failure = outcome.exceptionOrNull()
+                if (failure != null) {
+                    if ((failure as? DirectoryConnectFailure)?.kind == DirectoryConnectFailureKind.UNAUTHORIZED) {
+                        expireAccountSession()
+                        return@runOnUiThread
+                    }
+                    if ((failure as? DirectoryConnectFailure)?.kind != DirectoryConnectFailureKind.CANCELLED) {
+                        myComputersStatusError = true
+                        showStatus(status, directoryFailureText(failure, computer), error = true)
+                    }
+                    return@runOnUiThread
+                }
+                val result = outcome.getOrThrow()
+                openDirectoryConnection(result.connection, result.computer, generation)
+            }
+        }
+    }
+
+    /**
+     * Run the connector, re-listing once when the reported identity does not
+     * match so a stale fingerprint is never a terminal failure.
+     */
+    private fun connectDirectory(
+        computer: DirectoryComputer,
+        accountToken: String,
+        cancellation: AtomicBoolean,
+        allowPairingAfterUnauthorized: Boolean = true,
+    ): DirectoryConnectResult {
+        var row = computer
+        var refreshed = false
+        while (true) {
+            val attempt = runCatching {
+                directoryConnector.connect(
+                    computer = row,
+                    accountToken = accountToken,
+                    phoneDeviceId = PhoneIdentity.deviceId(this),
+                    phoneName = localPhoneName(),
+                    signer = phoneKeySigner,
+                    wifiIpv4 = WifiLanAddress.current(this),
+                    store = directoryStore,
+                    allowPairingAfterUnauthorized = allowPairingAfterUnauthorized,
+                    isCancelled = { cancellation.get() },
+                    onEvent = { event ->
+                        runOnUiThread {
+                            if (!myComputersVisible || isFinishing || isDestroyed) return@runOnUiThread
+                            val status = myComputersStatus ?: return@runOnUiThread
+                            val name = row.name.ifEmpty { getString(R.string.computer_platform_unknown) }
+                            myComputersStatusError = false
+                            when (event) {
+                                is DirectoryConnectEvent.Attempting -> {
+                                    stopDirectoryWaitTicker()
+                                    myComputersCancel?.visibility = View.GONE
+                                    showStatus(status, getString(R.string.directory_connecting, name))
+                                }
+                                is DirectoryConnectEvent.WaitingApproval ->
+                                    showDirectoryApprovalWait(status, name, event.expiresAt)
+                            }
+                        }
+                    },
+                )
+            }
+            val failure = attempt.exceptionOrNull()
+            if (failure is DirectoryConnectFailure && failure.kind == DirectoryConnectFailureKind.IDENTITY_MISMATCH
+                && !refreshed
+            ) {
+                refreshed = true
+                val fresh = runCatching { accountApi.devices(accountToken) }.getOrNull()
+                    ?.firstOrNull { it.deviceId == row.deviceId }
+                if (fresh != null && DirectoryConnectPolicy.fingerprint(fresh.tlsFingerprint) != null
+                    && fresh.tlsFingerprint != row.tlsFingerprint
+                ) {
+                    row = fresh
+                    continue
+                }
+            }
+            return DirectoryConnectResult(row, attempt.getOrThrow())
+        }
+    }
+
+    private data class DirectoryConnectResult(
+        val computer: DirectoryComputer,
+        val connection: DirectoryConnection,
+    )
+
+    /** Open the session for a completed directory connection, pinned to its reported leaf. */
+    private fun openDirectoryConnection(
+        connection: DirectoryConnection,
+        computer: DirectoryComputer,
+        generation: Int,
+    ) {
+        accessMode = if (DirectoryConnectPolicy.isLan(connection.origin)) AccessMode.LAN else AccessMode.REMOTE
+        activeDeviceKey = null
+        dismissAccountScreens()
+        installNativeSession(
+            origin = connection.origin,
+            session = connection.session,
+            isCurrent = { generation == directoryGeneration && !isFinishing && !isDestroyed },
+            onFailure = {
+                toastError(R.string.directory_open_failed)
+                showMyComputers()
+            },
+        ) {
+            showBrowser(connection.origin, caCertificate = null, leafFingerprint = connection.fingerprint)
+            directorySession = DirectorySession(computer, connection)
+        }
+    }
+
+    /** User-facing copy for each orchestration failure (plan §12.4). */
+    private fun directoryFailureText(failure: Throwable, computer: DirectoryComputer): String =
+        when ((failure as? DirectoryConnectFailure)?.kind) {
+            DirectoryConnectFailureKind.OFFLINE ->
+                getString(R.string.directory_failed_offline, lastSeenText(computer))
+            DirectoryConnectFailureKind.NO_ADDRESS -> getString(R.string.directory_failed_no_address)
+            DirectoryConnectFailureKind.IDENTITY_MISMATCH -> getString(R.string.directory_failed_identity)
+            DirectoryConnectFailureKind.REJECTED -> getString(R.string.directory_failed_rejected)
+            DirectoryConnectFailureKind.DENIED -> getString(R.string.directory_failed_denied)
+            DirectoryConnectFailureKind.APPROVAL_TIMEOUT -> getString(R.string.directory_failed_approval_timeout)
+            DirectoryConnectFailureKind.RATE_LIMITED -> getString(R.string.directory_failed_rate_limited)
+            DirectoryConnectFailureKind.REMOVED -> getString(R.string.directory_failed_removed)
+            DirectoryConnectFailureKind.STORAGE -> getString(R.string.device_storage_unavailable)
+            DirectoryConnectFailureKind.NETWORK -> getString(R.string.directory_failed_network)
+            DirectoryConnectFailureKind.TIMEOUT -> getString(R.string.directory_failed_timeout)
+            DirectoryConnectFailureKind.SERVER -> getString(R.string.directory_failed_server)
+            DirectoryConnectFailureKind.UNAUTHORIZED -> getString(R.string.account_error_credentials)
+            DirectoryConnectFailureKind.INVALID_RESPONSE, null -> getString(R.string.directory_failed_invalid)
+            DirectoryConnectFailureKind.CANCELLED -> getString(R.string.connection_cancelled)
+        }
+
+    /**
+     * Re-list, re-ticket, and reopen the connected computer (plan §7.3).
+     *
+     * The account list supplies a changed address or fingerprint, and pairing on
+     * the new origin is silent while the computer auto-approves the same account.
+     * Failures use the same retry budget as any other automatic recovery.
+     */
+    private fun recoverDirectorySession(session: DirectorySession) {
+        if (directoryConnectCancellation != null) return
+        val account = accountSession ?: run { showMyComputers(); return }
+        if (initialPageLoadPending()) return
+        val cancellation = AtomicBoolean(false)
+        directoryConnectCancellation = cancellation
+        val generation = ++directoryGeneration
+        directoryExecutor.execute {
+            val outcome = runCatching {
+                val row = refreshDirectoryRow(session.computer, account.accessToken)
+                connectDirectory(row, account.accessToken, cancellation)
+            }
+            runOnUiThread {
+                if (generation != directoryGeneration || isFinishing || isDestroyed) return@runOnUiThread
+                directoryConnectCancellation = null
+                if (directorySession !== session) return@runOnUiThread
+                val failure = outcome.exceptionOrNull()
+                if (failure == null) {
+                    val result = outcome.getOrThrow()
+                    cancelAutomaticRecovery()
+                    openDirectoryConnection(result.connection, result.computer, generation)
+                    return@runOnUiThread
+                }
+                when ((failure as? DirectoryConnectFailure)?.kind) {
+                    DirectoryConnectFailureKind.UNAUTHORIZED -> expireAccountSession()
+                    DirectoryConnectFailureKind.CANCELLED -> Unit
+                    DirectoryConnectFailureKind.REMOVED -> {
+                        cancelAutomaticRecovery()
+                        forgetDirectoryTokens(session.computer)
+                        destroyWebView()
+                        if (!isFinishing && !isDestroyed) {
+                            showMyComputers()
+                            toastError(R.string.directory_failed_removed)
+                        }
+                    }
+                    else -> if (!scheduleAutomaticRecovery()) {
+                        finishAutomaticRecoveryAfterRetryBudget { showMyComputers() }
+                    }
+                }
+            }
+        }
+    }
+
+    /** A failed first document still owns no usable page, so Retry starts over from the account list. */
+    private fun retryDirectorySession() {
+        val session = directorySession ?: return
+        loadingConnectionAttempt = null
+        loadingDocumentGeneration = null
+        pageReadyCheck?.let(restoreUiHandler::removeCallbacks)
+        pageReadyCheck = null
+        finishConnectionAttempt()
+        recoverDirectorySession(session)
+    }
+
+    /** A stale row is replaced by the account's current one; an absent row means removal. */
+    private fun refreshDirectoryRow(computer: DirectoryComputer, accountToken: String): DirectoryComputer {
+        val listed = runCatching { accountApi.devices(accountToken) }
+        val failure = listed.exceptionOrNull()
+        if (failure != null) {
+            if ((failure as? AccountFailure)?.kind == AccountFailureKind.UNAUTHORIZED) {
+                throw DirectoryConnectFailure(DirectoryConnectFailureKind.UNAUTHORIZED, cause = failure)
+            }
+            return computer
+        }
+        return listed.getOrThrow().firstOrNull { it.deviceId == computer.deviceId }
+            ?: throw DirectoryConnectFailure(DirectoryConnectFailureKind.REMOVED)
+    }
+
+    /** A rejected or revoked screen credential is never retried; the next tap pairs again. */
+    private fun forgetDirectoryOriginToken(computer: DirectoryComputer, origin: GatewayOrigin) {
+        withCredentialStorage {
+            directoryStore.update(computer.deviceId) { it.copy(tokens = it.tokens - origin.serialized) }
+        }
+    }
+
+    private fun forgetDirectoryTokens(computer: DirectoryComputer) {
+        withCredentialStorage {
+            directoryStore.update(computer.deviceId) { it.copy(tokens = emptyMap()) }
+        }
+    }
+
+    private fun scheduleMyComputersRefresh() {
+        myComputersAutoRefresh?.let(accountHandler::removeCallbacks)
+        val tick = Runnable {
+            myComputersAutoRefresh = null
+            if (myComputersVisible && !isFinishing && !isDestroyed) loadMyComputers()
+        }
+        myComputersAutoRefresh = tick
+        accountHandler.postDelayed(tick, MY_COMPUTERS_REFRESH_MS)
+    }
+
+    /**
+     * A token the server rejects cannot be used again, so the slot is cleared and
+     * the sign-in form explains why. Paired computers keep their own credentials.
+     */
+    private fun expireAccountSession() {
+        withCredentialStorage { accountStore.clear() }
+        accountSession = null
+        showAccountLogin(notice = getString(R.string.account_session_expired))
     }
 
     /** The DSH page is on screen, so a floating window would show something real. */
@@ -2771,6 +3683,7 @@ class MainActivity : Activity() {
         origin: GatewayOrigin,
         caCertificate: ByteArray?,
         userAgent: String?,
+        leafFingerprint: String? = null,
     ): BootAssetCache? {
         if (!BOOT_ASSET_CACHE_ENABLED) return null
         // An iroh page must fetch through its CONNECT proxy, not the platform resolver.
@@ -2778,7 +3691,7 @@ class MainActivity : Activity() {
         return BootAssetCache(
             origin = origin,
             store = bootAssetStore,
-            fetcher = HttpBootAssetFetcher(origin, transport, caCertificate, userAgent),
+            fetcher = HttpBootAssetFetcher(origin, transport, caCertificate, userAgent, leafFingerprint),
         ).also { bootAssetCache = it }
     }
 
@@ -3350,7 +4263,7 @@ class MainActivity : Activity() {
 
     /** A pairing screen target whose instance id is unknown until a key or CA is provided. */
     private fun manualHarness(origin: GatewayOrigin): DiscoveredHarness =
-        DiscoveredHarness(deviceName = "DeepSeek Harness", origin = origin, instanceId = "")
+        DiscoveredHarness(deviceName = "Mauwork", origin = origin, instanceId = "")
 
     /**
      * @param onEphemeralFailure when set, a failure is handed to the caller instead
@@ -3948,6 +4861,11 @@ class MainActivity : Activity() {
     }
 
     private fun handleDeviceRevoked() {
+        val directory = directorySession
+        if (directory != null) {
+            handleDirectorySessionRevoked(directory)
+            return
+        }
         val key = activeDeviceKey ?: return
         withCredentialStorage { pairedDeviceStore.update(key) { it.copy(status = PairedDeviceStatus.REVOKED) } }
         runOnUiThread {
@@ -3958,6 +4876,24 @@ class MainActivity : Activity() {
             Toast.makeText(this, R.string.device_revoked_message, Toast.LENGTH_LONG).show()
             showDeviceList()
         }
+    }
+
+    /** The computer rejected this phone: drop every saved origin token before returning (acceptance 13). */
+    private fun handleDirectorySessionRevoked(session: DirectorySession) {
+        if (isFinishing || isDestroyed || directorySession !== session) return
+        forgetDirectoryTokens(session.computer)
+        val origin = session.connection.origin
+        (application as MobileApplication).sessionCookieInstaller.clear(
+            key = origin.host,
+            cookies = nativeSessionCookieDeletions().map { NativeSessionCookieWrite(origin.serialized, it) },
+            onFailure = {
+                if (!isFinishing && !isDestroyed) toastError(R.string.session_storage_failed)
+            },
+        )
+        activeDeviceKey = null
+        destroyWebView()
+        Toast.makeText(this, R.string.directory_failed_removed, Toast.LENGTH_LONG).show()
+        showMyComputers()
     }
 
     private val sameHostGate = SameHostSwitchGate()
@@ -4285,6 +5221,11 @@ class MainActivity : Activity() {
         loadingDocumentGeneration = null
         pageReadyCheck?.let(restoreUiHandler::removeCallbacks)
         pageReadyCheck = null
+        val directory = directorySession
+        if (directory != null) {
+            recoverDirectorySession(directory)
+            return
+        }
         val paired = activeDeviceKey?.let { key -> pairedDeviceStore.load().firstOrNull { it.key == key } }
         if (paired != null) {
             if (paired.status == PairedDeviceStatus.REVOKED
@@ -4344,6 +5285,7 @@ class MainActivity : Activity() {
 
     private fun canRecoverAutomatically(): Boolean {
         if (webView != null && recoveryStoppedBrowser === webView) return false
+        if (directorySession != null) return accountSession != null
         val paired = activeDeviceKey?.let { key -> pairedDeviceStore.load().firstOrNull { it.key == key } }
         if (paired != null) {
             return paired.status != PairedDeviceStatus.REVOKED
@@ -4456,6 +5398,11 @@ class MainActivity : Activity() {
             done(false, "busy")
             return
         }
+        val directory = directorySession
+        if (directory != null) {
+            renewDirectorySessionFromPage(directory, requestId, browser, origin, bridgeIsCurrent, documentGeneration, done)
+            return
+        }
         val key = activeDeviceKey
         val devices = readPairedRestoreRecords()
         if (devices == null) {
@@ -4511,6 +5458,80 @@ class MainActivity : Activity() {
         } catch (_: Exception) {
             finishConnectionAttempt(attempt)
             bridgeSessionRenewal.finish(request, "unavailable")
+        }
+    }
+
+    /**
+     * A directory page renews through the token saved for its exact origin.
+     *
+     * A refused or unreachable origin finishes the bridge request first and then
+     * re-lists the account, because only a new origin can repair a changed
+     * address (plan §12.3).
+     */
+    private fun renewDirectorySessionFromPage(
+        session: DirectorySession,
+        requestId: String,
+        browser: WebView,
+        origin: GatewayOrigin,
+        bridgeIsCurrent: () -> Boolean,
+        documentGeneration: Int,
+        done: (Boolean, String?) -> Unit,
+    ) {
+        if (session.connection.origin != origin || directoryRenewalCancellation != null) {
+            done(false, "cancelled")
+            return
+        }
+        if (accountSession == null) {
+            done(false, "authentication_failed")
+            return
+        }
+        val request = bridgeSessionRenewal.begin(requestId) { errorCode -> done(errorCode == null, errorCode) }
+        if (request == null) {
+            done(false, "busy")
+            return
+        }
+        val cancellation = AtomicBoolean(false)
+        directoryRenewalCancellation = cancellation
+        fun ownsPage(): Boolean = bridgeSessionRenewal.isCurrent(request) && bridgeIsCurrent()
+            && webView === browser && gatewayOrigin == origin && directorySession === session
+            && secureWebViewClient?.currentDocumentGeneration == documentGeneration
+            && !fileChooserTransitions.active && !isFinishing && !isDestroyed
+            && isDshDocumentUrl(origin, browser.url.orEmpty())
+        directoryExecutor.execute {
+            val record = directoryStore.load().firstOrNull { it.hostDeviceId == session.computer.deviceId }
+            val stored = record?.tokenFor(origin)
+            val renewed = if (stored == null) null else runCatching {
+                directorySessionRenewer.renew(origin, stored.token, session.connection.fingerprint, record?.instanceId)
+            }
+            val failure = renewed?.exceptionOrNull()
+            runOnUiThread {
+                if (directoryRenewalCancellation === cancellation) directoryRenewalCancellation = null
+                if (cancellation.get() || !ownsPage()) {
+                    bridgeSessionRenewal.finish(request, "cancelled")
+                    return@runOnUiThread
+                }
+                val fresh = renewed?.getOrNull()
+                if (fresh != null) {
+                    installNativeSession(
+                        origin = origin,
+                        session = fresh,
+                        isCurrent = ::ownsPage,
+                        onFailure = { bridgeSessionRenewal.finish(request, "unavailable") },
+                    ) {
+                        directorySession = session.copy(connection = session.connection.copy(session = fresh))
+                        bridgeSessionRenewal.finish(request)
+                    }
+                    return@runOnUiThread
+                }
+                val revoked = failure is NativeAuthFailure && failure.kind in setOf(
+                    NativeAuthFailureKind.DEVICE_REVOKED,
+                    NativeAuthFailureKind.DEVICE_EXPIRED,
+                    NativeAuthFailureKind.PAIRING_EXPIRED,
+                )
+                if (revoked) forgetDirectoryOriginToken(session.computer, origin)
+                bridgeSessionRenewal.finish(request, if (revoked) "authentication_failed" else "transient")
+                recoverDirectorySession(session)
+            }
         }
     }
 
@@ -4886,6 +5907,7 @@ class MainActivity : Activity() {
         caCertificate: ByteArray?,
         requestedInitialUrl: String = origin.serialized,
         stagedBrowser: StagedBrowser? = null,
+        leafFingerprint: String? = null,
     ) {
         if (!isOriginAllowedForAccessMode(origin)) {
             val cleared = withCredentialStorage { credentialStore().clear() } != null
@@ -4995,7 +6017,7 @@ class MainActivity : Activity() {
         }
         val secureClient = SecureWebViewClient(
             origin = origin,
-            bootAssets = BootAssetResponder(createBootAssetCache(origin, caCertificate, browser.settings.userAgentString)),
+            bootAssets = BootAssetResponder(createBootAssetCache(origin, caCertificate, browser.settings.userAgentString, leafFingerprint)),
             onBeforeTopLevelNavigation = {
                 if (ownsBrowser() && fileChooserNavigationListener == null) {
                     cancelPageSessionRenewal()
@@ -5004,6 +6026,7 @@ class MainActivity : Activity() {
                 }
             },
             caCertificate = caCertificate,
+            leafFingerprint = leafFingerprint,
             openExternal = { uri ->
                 if (ownsBrowser()) openExternal(uri)
             },
@@ -5100,7 +6123,9 @@ class MainActivity : Activity() {
                 renewSessionFromPage(requestId, browser, origin, isCurrent, done)
             }
             bridge.onCancelRenewSession = ::cancelPageSessionRenewal
-            bridge.onSwitchComputer = ::showDeviceList
+            bridge.onSwitchComputer = {
+                if (directorySession != null) showMyComputers() else showDeviceList()
+            }
             bridge.onOpenTaskNotificationSettings = ::openTaskNotificationSettings
             bridge.onGetBackgroundNotifications = {
                 BackgroundNotificationService.isEnabled(this) && activeDeviceKey != null
@@ -5430,14 +6455,20 @@ class MainActivity : Activity() {
                 }
             }
         }
+        val directorySessionOpen = directorySession != null
+        val recoverable = directorySessionOpen || failure in setOf(
+            LoadFailure.NETWORK,
+            LoadFailure.AUTH_EXPIRED,
+            LoadFailure.SERVICE_UNAVAILABLE,
+        )
         failureDialog = AlertDialog.Builder(this)
             .setTitle(title)
             .setMessage(message)
             .setPositiveButton(R.string.retry) { _, _ ->
                 recoveryStoppedBrowser = null
-                if ((failure == LoadFailure.NETWORK || failure == LoadFailure.AUTH_EXPIRED || failure == LoadFailure.SERVICE_UNAVAILABLE)
-                    && canRecoverAutomatically()
-                ) {
+                if (directorySessionOpen && directorySession != null) {
+                    retryDirectorySession()
+                } else if (recoverable && canRecoverAutomatically()) {
                     recoverAutomatically()
                 } else {
                     val target = retryUrl ?: gatewayOrigin?.serialized
@@ -5449,8 +6480,9 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            .setNegativeButton(R.string.edit_connection) { _, _ ->
-                if (cpolarAddressFailure) showRemoteSetup() else showConnectionCenter()
+            .setNegativeButton(if (directorySessionOpen) R.string.my_computers_title else R.string.edit_connection) { _, _ ->
+                if (directorySessionOpen) showMyComputers()
+                else if (cpolarAddressFailure) showRemoteSetup() else showConnectionCenter()
             }
             .create()
             .also { dialog ->
@@ -5463,6 +6495,9 @@ class MainActivity : Activity() {
         displayScale = null
         stopIrohStatusMonitor()
         cancelPageSessionRenewal()
+        directorySession = null
+        directoryRenewalCancellation?.set(true)
+        directoryRenewalCancellation = null
         invalidateWebFileChooser()
         cancelPendingWebBack()
         secureWebViewClient?.dispose()
@@ -5506,6 +6541,19 @@ class MainActivity : Activity() {
         textSize = sizeSp
         setTypeface(Typeface.DEFAULT, style)
         setTextColor(getColor(colorResource))
+    }
+
+    /** Compact header action beside the 48dp icon buttons; the label carries the meaning. */
+    private fun toolbarTextButton(textResource: Int, onClick: () -> Unit): Button = Button(this).apply {
+        setText(textResource)
+        isAllCaps = false
+        textSize = 14f
+        minWidth = 0
+        minimumWidth = 0
+        setPadding(dp(12), 0, dp(12), 0)
+        setTextColor(getColor(R.color.app_foreground))
+        background = glassBackground(UiTokens.itemRadius)
+        setOnClickListener { onClick() }
     }
 
     private fun toolbarIconButton(iconResource: Int, labelResource: Int): ImageButton = ImageButton(this).apply {
@@ -5803,6 +6851,7 @@ class MainActivity : Activity() {
         const val SCAN_QR_REQUEST = 4106
         const val VOICE_PERMISSION_REQUEST = 4107
         const val DEVICE_STATUS_REFRESH_MS = 20_000L
+        const val MY_COMPUTERS_REFRESH_MS = 15_000L
         const val IROH_STATUS_POLL_MS = 2_000L
         const val BOOT_ASSET_LOG_TAG = "DSHMobile"
         const val DEVICE_UNDO_TIMEOUT_MS = 6_000L

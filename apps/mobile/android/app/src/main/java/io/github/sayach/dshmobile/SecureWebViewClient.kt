@@ -67,10 +67,29 @@ internal fun webViewLoadTimeoutMs(host: String): Long = when {
 internal fun shouldBlockSubframeNavigation(origin: GatewayOrigin, candidate: String): Boolean =
     !GatewayUrlPolicy.isSameOrigin(origin, candidate)
 
+/**
+ * Account-directory origins pin the exact leaf the backend reported.
+ *
+ * The relay path never matches the subdomain in the listener certificate, so
+ * the fingerprint replaces the hostname check; any other certificate is still
+ * cancelled. Host and port must match the origin exactly.
+ */
+internal fun acceptsFingerprintPinnedWebViewSslError(
+    origin: GatewayOrigin,
+    leafFingerprint: String,
+    primaryError: Int,
+    url: String,
+    leaf: X509Certificate?,
+): Boolean = leaf != null
+    && primaryError in setOf(SslError.SSL_UNTRUSTED, SslError.SSL_IDMISMATCH)
+    && GatewayUrlPolicy.isPinnedAuthority(origin, url)
+    && DirectoryConnectPolicy.fingerprint(leaf.encoded) == leafFingerprint
+
 /** Enforces exact-origin navigation and optionally accepts the LAN pairing CA. */
 internal class SecureWebViewClient(
     private val origin: GatewayOrigin,
     private val caCertificate: ByteArray?,
+    private val leafFingerprint: String? = null,
     private val openExternal: (Uri) -> Unit,
     private val onBlocked: () -> Unit,
     private val onFailure: (LoadFailure) -> Unit,
@@ -178,7 +197,10 @@ internal class SecureWebViewClient(
         // origin check rejects the page's own stream channel and cancels the document it belongs
         // to. Host and port must still match exactly, and the leaf must pin.
         val pinned = acceptsPinnedWebViewSslError(origin, caCertificate, error.primaryError,
-            error.url, error.certificate.x509Certificate)
+            error.url, error.certificate.x509Certificate) ||
+            (leafFingerprint != null && acceptsFingerprintPinnedWebViewSslError(
+                origin, leafFingerprint, error.primaryError, error.url, error.certificate.x509Certificate,
+            ))
         // One line per certificate decision turns Chromium's `net_error -202` into evidence:
         // a healthy start shows exactly one `proceed` for the document origin, while a failing
         // pin shows `cancel` (and a burst of them). No certificate bytes or session values here.
@@ -190,8 +212,8 @@ internal class SecureWebViewClient(
         }
         Log.i(
             LOG_TAG,
-            "ssl decision=$decision url=${error.url} " +
-                "primary=${sslErrorName(error.primaryError)} caLoaded=${caCertificate != null}",
+            "ssl decision=$decision url=${error.url} primary=${sslErrorName(error.primaryError)} " +
+                "caLoaded=${caCertificate != null} fingerprintPinned=${leafFingerprint != null}",
         )
         if (pinned) {
             handler.proceed()

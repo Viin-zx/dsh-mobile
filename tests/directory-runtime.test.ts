@@ -1,0 +1,320 @@
+import { X509Certificate } from 'node:crypto'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { resolveDirectoryConfig, type ResolvedDirectoryConfig } from '../src/directory/config.js'
+import type { HostAccountSnapshot, HostCredentialRecord, HostCredentials } from '../src/directory/host-seams.js'
+import { startDirectoryRuntime } from '../src/directory/runtime.js'
+import { parseDirectoryState } from '../src/directory/store.js'
+import { createTestTlsChain } from './tls-fixtures.js'
+
+const roots: string[] = []
+
+async function root(): Promise<string> {
+  const directory = await mkdtemp(join(tmpdir(), 'mauwork-runtime-'))
+  roots.push(directory)
+  return directory
+}
+
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map(directory => rm(directory, { recursive: true, force: true })))
+})
+
+function directoryConfig(overrides: Parameters<typeof resolveDirectoryConfig>[0] = {}): ResolvedDirectoryConfig {
+  const resolved = resolveDirectoryConfig({ enabled: true, heartbeatIntervalMs: 5_000, ...overrides })
+  if (resolved === undefined) throw new Error('expected an enabled directory config')
+  return resolved
+}
+
+interface WireRequest {
+  readonly path: string
+  readonly body: Record<string, unknown>
+}
+
+async function wireServer() {
+  const requests: WireRequest[] = []
+  const relay = {
+    subdomain: 'dev-test1234',
+    publicUrl: 'https://dev-test1234.relay.mauwork.test',
+    endpoint: 'relay.mauwork.test:7000',
+    lease: 'header.payload.signature',
+    leaseExpiresAt: 1_763_000_600_000,
+  }
+  const server = createServer((request, response) => {
+    let body = ''
+    request.on('data', chunk => { body += chunk })
+    request.on('end', () => {
+      const parsed = body === '' ? {} : JSON.parse(body) as Record<string, unknown>
+      requests.push({ path: request.url ?? '', body: parsed })
+      response.setHeader('content-type', 'application/json')
+      if (request.url === '/mio/client/v1/mobile/devices/register') {
+        response.end(JSON.stringify({
+          code: 200, msg: '', data: { deviceId: parsed.deviceId, serverTime: 1_763_000_000_000, relay },
+        }))
+        return
+      }
+      if (request.url === '/mio/client/v1/mobile/devices/heartbeat') {
+        response.end(JSON.stringify({
+          code: 200, msg: '', data: { known: true, serverTime: 1_763_000_001_000, account: 'active', relay },
+        }))
+        return
+      }
+      response.statusCode = 404
+      response.end(JSON.stringify({ code: 404, msg: 'no route', data: null }))
+    })
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (address === null || typeof address === 'string') throw new Error('expected a TCP address')
+  return {
+    baseUrl: `http://127.0.0.1:${address.port}`,
+    requests,
+    close: () => new Promise<void>(resolve => { server.close(() => { resolve() }) }),
+  }
+}
+
+function accountStub() {
+  const queue: HostAccountSnapshot[] = []
+  let pending: ((result: IteratorResult<HostAccountSnapshot>) => void) | undefined
+  const control = {
+    signedIn: true,
+    baseUrl: '',
+    async getBusinessSession() {
+      return control.signedIn ? { token: 'at-1' } : null
+    },
+    getBusinessBaseUrl() {
+      return control.baseUrl
+    },
+    watch(signal: AbortSignal): AsyncIterable<HostAccountSnapshot> {
+      return {
+        [Symbol.asyncIterator]: () => ({
+          next(): Promise<IteratorResult<HostAccountSnapshot>> {
+            const next = queue.shift()
+            if (next !== undefined) return Promise.resolve({ done: false, value: next })
+            if (signal.aborted) return Promise.resolve({ done: true, value: undefined })
+            return new Promise(resolve => {
+              pending = resolve
+              signal.addEventListener('abort', () => {
+                pending = undefined
+                resolve({ done: true, value: undefined })
+              }, { once: true })
+            })
+          },
+          return(): Promise<IteratorResult<HostAccountSnapshot>> {
+            return Promise.resolve({ done: true, value: undefined })
+          },
+        }),
+      }
+    },
+  }
+  return {
+    control,
+    deliver(snapshot: HostAccountSnapshot) {
+      const resolve = pending
+      pending = undefined
+      if (resolve !== undefined) resolve({ done: false, value: snapshot })
+      else queue.push(snapshot)
+    },
+  }
+}
+
+function memoryCredentials() {
+  const records = new Map<string, HostCredentialRecord>()
+  const credentials: HostCredentials = {
+    async modifyRecord(key, mutate) {
+      const next = await mutate(records.get(key))
+      if (next !== undefined) records.set(key, next)
+      return records.get(key)
+    },
+  }
+  return { credentials, records }
+}
+
+function logger() {
+  const messages: string[] = []
+  return { messages, log: { info: (message: string) => { messages.push(message) }, warn: (message: string) => { messages.push(message) } } }
+}
+
+describe('directory runtime', () => {
+  it('registers, then heartbeats when the account state changes', async () => {
+    const home = await root()
+    const wire = await wireServer()
+    const account = accountStub()
+    account.control.baseUrl = wire.baseUrl
+    const { credentials, records } = memoryCredentials()
+    const captured = logger()
+    const chain = createTestTlsChain()
+    const certFile = join(home, 'server.pem')
+    await writeFile(certFile, chain.leafCert)
+    const fingerprint = new X509Certificate(chain.leafCert).fingerprint256.replaceAll(':', '').toLowerCase()
+    try {
+      const runtime = await startDirectoryRuntime(
+        { get: name => name === 'mioAccount' ? account.control : name === 'credentials' ? credentials : undefined },
+        {
+          stateFile: join(home, 'mobile-access', 'state.json'),
+          config: directoryConfig(),
+          clientVersion: '0.8.16',
+          platform: 'win32',
+          logger: captured.log,
+          gateway: { lanPort: () => undefined, certFile: () => certFile },
+        },
+      )
+      if (runtime === undefined) throw new Error('expected a runtime')
+      await runtime.ready
+
+      expect(wire.requests).toHaveLength(1)
+      expect(wire.requests[0]?.body).toMatchObject({
+        deviceId: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+        platform: 'win32',
+        origins: [],
+        tlsFingerprint: fingerprint,
+      })
+      expect(runtime.status()).toMatchObject({ phase: 'relay-connecting', subdomain: 'dev-test1234', relayConnected: false })
+
+      const stored = parseDirectoryState(JSON.parse(await readFile(join(home, 'mobile-access', 'directory.json'), 'utf8')) as unknown)
+      const key = records.get('dsh-mobile/relay-key')
+      const payload = key?.payload as { publicKey?: unknown } | undefined
+      expect(stored?.relay.subdomain).toBe('dev-test1234')
+      expect(stored?.relayPublicKey).toBe(payload?.publicKey)
+
+      account.deliver({ status: 'signed-in' })
+      await vi.waitFor(() => { expect(runtime.status().lastHeartbeatAt).not.toBeNull() })
+      expect(wire.requests.at(-1)?.body).toMatchObject({
+        deviceId: stored?.deviceId,
+        origins: [{ url: 'https://dev-test1234.relay.mauwork.test', kind: 'public', stable: true }],
+        tlsFingerprint: fingerprint,
+      })
+
+      await runtime.stop()
+    } finally {
+      await wire.close()
+    }
+  })
+
+  it('waits for sign-in and starts registering after the watch fires', async () => {
+    const home = await root()
+    const wire = await wireServer()
+    const account = accountStub()
+    account.control.signedIn = false
+    account.control.baseUrl = wire.baseUrl
+    try {
+      const runtime = await startDirectoryRuntime(
+        { get: name => name === 'mioAccount' ? account.control : undefined },
+        {
+          stateFile: join(home, 'mobile-access', 'state.json'),
+          config: directoryConfig(),
+          clientVersion: '0.8.16',
+          platform: 'win32',
+          logger: logger().log,
+        },
+      )
+      if (runtime === undefined) throw new Error('expected a runtime')
+      await runtime.ready
+      expect(runtime.status().phase).toBe('waiting-account')
+      expect(wire.requests).toHaveLength(0)
+
+      account.control.signedIn = true
+      account.deliver({ status: 'signed-in' })
+      await vi.waitFor(() => { expect(runtime.status().phase).toBe('relay-connecting') })
+      expect(wire.requests[0]?.path).toBe('/mio/client/v1/mobile/devices/register')
+
+      await runtime.stop()
+    } finally {
+      await wire.close()
+    }
+  })
+
+  it('stays idle without the account service', async () => {
+    const home = await root()
+    const captured = logger()
+    const runtime = await startDirectoryRuntime(
+      { get: () => undefined },
+      {
+        stateFile: join(home, 'mobile-access', 'state.json'),
+        config: directoryConfig(),
+        clientVersion: '0.8.16',
+        platform: 'win32',
+        logger: captured.log,
+      },
+    )
+    expect(runtime).toBeUndefined()
+    expect(captured.messages.join('\n')).toContain('account service is unavailable')
+  })
+
+  it('stays idle when the backend address is unusable', async () => {
+    const home = await root()
+    const account = accountStub()
+    account.control.baseUrl = 'not a url'
+    const captured = logger()
+    const runtime = await startDirectoryRuntime(
+      { get: name => name === 'mioAccount' ? account.control : undefined },
+      {
+        stateFile: join(home, 'mobile-access', 'state.json'),
+        config: directoryConfig(),
+        clientVersion: '0.8.16',
+        platform: 'win32',
+        logger: captured.log,
+      },
+    )
+    expect(runtime).toBeUndefined()
+    expect(captured.messages.join('\n')).toContain('account directory is disabled')
+  })
+
+  it('registers with a process-local key when the credential seam is absent', async () => {
+    const home = await root()
+    const wire = await wireServer()
+    const account = accountStub()
+    account.control.baseUrl = wire.baseUrl
+    const captured = logger()
+    try {
+      const runtime = await startDirectoryRuntime(
+        { get: name => name === 'mioAccount' ? account.control : undefined },
+        {
+          stateFile: join(home, 'mobile-access', 'state.json'),
+          config: directoryConfig(),
+          clientVersion: '0.8.16',
+          platform: 'win32',
+          logger: captured.log,
+        },
+      )
+      if (runtime === undefined) throw new Error('expected a runtime')
+      await runtime.ready
+      expect(wire.requests[0]?.body.relayPublicKey).toMatch(/^[A-Za-z0-9_-]+$/u)
+      expect(captured.messages.join('\n')).toContain('relay key is process-local')
+      await runtime.stop()
+    } finally {
+      await wire.close()
+    }
+  })
+
+  it('stops the watch subscription and timers', async () => {
+    const home = await root()
+    const wire = await wireServer()
+    const account = accountStub()
+    account.control.baseUrl = wire.baseUrl
+    try {
+      const runtime = await startDirectoryRuntime(
+        { get: name => name === 'mioAccount' ? account.control : undefined },
+        {
+          stateFile: join(home, 'mobile-access', 'state.json'),
+          config: directoryConfig(),
+          clientVersion: '0.8.16',
+          platform: 'win32',
+          logger: logger().log,
+        },
+      )
+      if (runtime === undefined) throw new Error('expected a runtime')
+      await runtime.ready
+      await runtime.stop()
+      const seen = wire.requests.length
+
+      account.deliver({ status: 'signed-in' })
+      await new Promise(resolve => setTimeout(resolve, 20))
+      expect(wire.requests).toHaveLength(seen)
+    } finally {
+      await wire.close()
+    }
+  })
+})

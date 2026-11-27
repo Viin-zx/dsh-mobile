@@ -20,7 +20,7 @@ describe('upstream browse picker detection', () => {
   })
 
   it('ignores unrelated entries', () => {
-    expect(hasUpstreamBrowsePicker(view([{ id: '@deepseek-ai/dsh-api-gateway' }, { id: 'dsh-mobile' }]))).toBe(false)
+    expect(hasUpstreamBrowsePicker(view([{ id: '@deepseek-ai/dsh-api-gateway' }, { id: '@mauwork/mobile-access' }]))).toBe(false)
   })
 
   it('does not mistake a community wrapper for the real upstream surface', () => {

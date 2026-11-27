@@ -16,10 +16,10 @@ const { Context } = await import(pathToFileURL(require.resolve('@deepseek-ai/cor
 const { ModuleLoader } = await import(pathToFileURL(require.resolve('@deepseek-ai/cordis-plugin-loader')))
 const { ClientModuleRegistry } = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-client-modules')))
 const profile = loadProfileDirectory('dsh', profileDir, installation)
-const installed = await realpath(join(profileDir, 'node_modules', 'dsh-mobile'))
-const selected = profile.layers.find(layer => layer.packageName === 'dsh-mobile')
+const installed = await realpath(join(profileDir, 'node_modules', '@mauwork', 'mobile-access'))
+const selected = profile.layers.find(layer => layer.packageName === '@mauwork/mobile-access')
 if (selected === undefined || await realpath(selected.packageDir) !== installed) {
-  throw new Error('DSH selected Mobile outside the installed test profile; install the DSH runtime without dsh-mobile')
+  throw new Error('DSH selected Mobile outside the installed test profile; install the DSH runtime without @mauwork/mobile-access')
 }
 const resolution = await createRuntimeResolution({ installAnchor: installation, profile, home })
 const context = new Context()

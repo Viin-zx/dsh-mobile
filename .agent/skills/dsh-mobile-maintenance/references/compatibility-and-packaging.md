@@ -16,7 +16,7 @@ Typical evidence chains:
 
 Read `src/plugin.ts`, `cordis.patch.yml`, `src/gateway.ts`, `src/client.ts` and the owning tests as appropriate; follow their imports rather than loading the entire tree.
 
-DSH profile overrides replace an entry's whole `config`, not individual keys. Configuration examples must preserve required paths and access settings, and users with custom settings must retain their complete current config. The [cpolar guide smoke](../../../../scripts/smoke-cpolar-config.mjs) executes the shipped bilingual YAML through the real Loader and rejects an incomplete replacement for its missing required field; a parser-only or deep-merge fixture cannot establish this behavior.
+DSH profile overrides replace an entry's whole `config`, not individual keys. Configuration examples must preserve required paths and access settings, and users with custom settings must retain their complete current config; a parser-only or deep-merge fixture cannot establish loader behavior.
 
 Identify the missing feature's owner before deciding that the App needs updating. Ordinary web UI, a separately switchable client component and a new native capability have different loading requirements. The gateway's `/mobile-access/metadata` helps identify the running plugin; `/mobile-access/discovery` helps identify the computer instance and Origin. Compare the relevant fields with listener/profile ownership, without dumping complete pairing payloads. Neither route proves the target client code loaded.
 

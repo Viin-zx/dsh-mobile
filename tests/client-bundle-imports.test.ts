@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LEGACY_CUSTOM_ASSET_LIMIT } from '../src/extension-limits.js'
+import { LEGACY_CUSTOM_ASSET_LIMIT } from '../src/mobile-custom-assets.js'
 import { MAX_MOBILE_BOOT_ENTRY_BYTES } from '../src/gateway.js'
 
 const checker: {

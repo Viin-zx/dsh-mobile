@@ -736,26 +736,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dsh-mobile-iroh-host"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "dirs",
- "dsh-mobile-iroh-core",
- "iroh",
- "rand 0.9.5",
- "rcgen",
- "serde",
- "serde_json",
- "sha2",
- "sys-locale",
- "time",
- "tokio",
- "x509-parser",
-]
-
-[[package]]
 name = "ed25519"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

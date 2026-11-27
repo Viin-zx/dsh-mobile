@@ -1,0 +1,11 @@
+Mauwork Mobile Access
+=====================
+
+This product is a modified fork of dsh-mobile (https://github.com/saya-ch/dsh-mobile),
+which is licensed under the Apache License, Version 2.0.
+
+Forked from saya-ch/dsh-mobile and modified by Mauwork.
+Original copyright, license text (LICENSE) and third-party notices are retained.
+
+Changes made by Mauwork include branding, packaging and functionality changes.
+This NOTICE does not modify the terms of the Apache License, Version 2.0.

@@ -1,11 +1,11 @@
 ---
 name: dsh-mobile-maintenance
-description: Maintain the standalone DSH Mobile plugin, Android App and portable Windows client through code changes, upstream compatibility, PR and issue review, packed installation, ADB regression, desktop UI review, and release preparation on their independent tracks. Use source and runtime evidence; this is not a DSH core development workflow.
+description: Maintain the standalone DSH Mobile plugin and Android App through code changes, upstream compatibility, PR and issue review, packed installation, ADB regression and release preparation on their independent tracks. Use source and runtime evidence; this is not a DSH core development workflow.
 ---
 
 # DSH Mobile maintenance
 
-Deliver a scoped, tested change that preserves existing users, contributor history and the separation between DSH, the plugin, and the Android App. The repository root contains `package.json`, `cordis.patch.yml`, `src/`, `apps/mobile/` and `apps/windows/`; resolve paths from that root, not from a previous maintainer's computer.
+Deliver a scoped, tested change that preserves existing users, contributor history and the separation between DSH, the plugin, and the Android App. The repository root contains `package.json`, `cordis.patch.yml`, `src/` and `apps/mobile/`; resolve paths from that root, not from a previous maintainer's computer.
 
 ## Establish the real starting point
 
@@ -21,7 +21,6 @@ Use [CONTRIBUTING.md](../../../CONTRIBUTING.md) for commands and [package.json](
 | --- | --- |
 | DSH upgrade, startup failure, installation or client discovery | [Compatibility and packaging](references/compatibility-and-packaging.md) |
 | Mobile layout, reconnection, remote providers, Android or ADB | [Runtime, UI and Android](references/runtime-ui-android.md) |
-| Windows client layout, desktop UI review, its settings or packaging | [Windows desktop client](references/windows-client.md) |
 | Test isolation, asynchronous races, fixture teardown or flaky checks | [Test and fixture reliability](references/testing-and-fixtures.md) |
 | PR/issue integration, documentation, versioning or publication | [Collaboration and releases](references/collaboration-and-releases.md) |
 | Deleting stale worktrees or other on-disk cleanup | [Local workspace hygiene](references/local-workspace.md) |

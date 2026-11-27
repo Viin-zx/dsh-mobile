@@ -94,9 +94,6 @@ jobs:
           DSH_BOOT_SMOKE_INSTALL_SOURCE: registry
           DSH_BOOT_SMOKE_NODE_LINKER: isolated
         run: npm run smoke:plugin-installation
-      - name: Verify complete cpolar guide config and reject partial replacement
-        if: matrix.dsh == '0.2.0-rc.2' || matrix.dsh == '0.2.1-alpha.2' || matrix.dsh == '0.2.1-alpha.3' || matrix.dsh == '0.2.1-rc.2' || matrix.dsh == '0.2.1-rc.3'
-        run: npm run smoke:cpolar-config
       - name: Verify upgrading the published 0.6.2 bundle
         if: matrix.dsh == '0.2.0-rc.2' || matrix.dsh == '0.2.1-alpha.2' || matrix.dsh == '0.2.1-alpha.3' || matrix.dsh == '0.2.1-rc.2' || matrix.dsh == '0.2.1-rc.3'
         shell: bash
@@ -192,9 +189,6 @@ jobs:
             exit 1
           fi
           node -e "const fs=require('node:fs'); const text=fs.readFileSync(process.env.RUNNER_TEMP+'/module-evaluation-negative.log','utf8'); if(!text.includes('Module evaluation negative control detected')) { console.error(text); process.exit(1); }"
-      - name: Verify module settings, trusted network and remote form lifetimes
-        if: matrix.dsh == '0.2.0-rc.2'
-        run: npm run smoke:control-state
       - name: Verify authenticated recovery from changed module dependencies
         if: matrix.dsh == '0.2.0-rc.2'
         run: npm run smoke:module-recovery
@@ -352,133 +346,11 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      - name: Install pnpm for Windows updater smoke test
+      - name: Install pnpm for the Windows pnpm shim test
         if: runner.os == 'Windows'
         run: npm install --global pnpm@10.10.0
       - run: npm ci
       - run: npm run verify
-      - name: Verify the published Caddy component through the default installer
-        if: matrix.node == '24.x'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          component_tag=caddy-component-2.11.7-tencentcloud-0.4.3-r1
-          component_target=$(node -p "process.platform + '-' + process.arch")
-          component_asset="caddy-2.11.7-tencentcloud-0.4.3-$component_target"
-          if [[ "$component_target" == win32-x64 ]]; then component_asset="$component_asset.exe"; fi
-          component_directory="$RUNNER_TEMP/caddy-default-source"
-          gh release download "$component_tag" --repo saya-ch/dsh-mobile --pattern "$component_asset" --dir "$component_directory"
-          DSH_CADDY_DEFAULT_TEST_EXECUTABLE="$component_directory/$component_asset" npx vitest run tests/caddy-default-source.test.ts --pool=threads --maxWorkers=1
-      - name: Verify pinned Windows cpolar extraction without installer actions
-        if: runner.os == 'Windows' && matrix.node == '24.x'
-        run: npm run smoke:cpolar-component
-
-  funnel-host:
-    name: Funnel host
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
-        with:
-          go-version: 1.26.6
-          cache-dependency-path: native/funnel-host/go.sum
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        with:
-          node-version: 24.x
-      - run: go test ./...
-        working-directory: native/funnel-host
-      - run: go vet ./...
-        working-directory: native/funnel-host
-      - run: npm run build:funnel-host
-      - name: Record Funnel build metadata
-        run: |
-          sha256sum bin/dsh-mobile-funnel-win32-x64.exe bin/dsh-mobile-funnel-linux-x64 bin/dsh-mobile-funnel-linux-arm64
-          go version -m bin/dsh-mobile-funnel-win32-x64.exe | tee dsh-mobile-funnel-build-metadata.txt
-          go version -m bin/dsh-mobile-funnel-linux-x64 | tee -a dsh-mobile-funnel-build-metadata.txt
-          go version -m bin/dsh-mobile-funnel-linux-arm64 | tee -a dsh-mobile-funnel-build-metadata.txt
-      - run: npm run check:funnel-licenses:full
-      - run: git diff --exit-code -- bin/dsh-mobile-funnel-win32-x64.exe bin/dsh-mobile-funnel-linux-x64 bin/dsh-mobile-funnel-linux-arm64 FUNNEL_THIRD_PARTY_LICENSES.txt
-      - name: Preserve failed Funnel rebuild for comparison
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: funnel-rebuild-diagnostics
-          path: |
-            bin/dsh-mobile-funnel-win32-x64.exe
-            bin/dsh-mobile-funnel-linux-x64
-            bin/dsh-mobile-funnel-linux-arm64
-            FUNNEL_THIRD_PARTY_LICENSES.txt
-            dsh-mobile-funnel-build-metadata.txt
-          if-no-files-found: error
-
-  iroh-host:
-    name: iroh host (${{ matrix.target }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-22.04
-            target: linux-x64
-          - os: windows-latest
-            target: win32-x64
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@d124f86f28ff42855784ff3319f48ac182c248f8 # 1.99.1
-        with:
-          components: rustfmt, clippy
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        with:
-          node-version: 24.x
-      - name: Install first-use test dependencies on Windows
-        if: runner.os == 'Windows'
-        run: npm ci
-      - name: Verify first use with the exact catalog-pinned Windows release
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $binary = Join-Path $env:RUNNER_TEMP 'dsh-mobile-iroh-host-pinned.exe'
-          Invoke-WebRequest -Uri 'https://unpkg.com/dsh-mobile-iroh@0.1.0-alpha.1/native/dsh-mobile-iroh-host-win32-x64.exe' -OutFile $binary
-          $env:DSH_IROH_PINNED_FIRST_USE = $binary
-          npx vitest run tests/iroh-pinned-first-use.test.ts
-      - run: cargo fmt --all -- --check
-        working-directory: native/iroh-host
-      - run: cargo test --locked -p dsh-mobile-iroh-host -p dsh-mobile-iroh-core
-        working-directory: native/iroh-host
-      - run: cargo clippy --all-targets --locked -p dsh-mobile-iroh-host -p dsh-mobile-iroh-core -- -D warnings
-        working-directory: native/iroh-host
-      - run: npm run build:iroh-host
-      - name: Record iroh host build metadata
-        shell: bash
-        run: |
-          set -euo pipefail
-          staged="bin/dsh-mobile-iroh-host-${{ matrix.target }}${{ matrix.target == 'win32-x64' && '.exe' || '' }}"
-          test -f "$staged"
-          sha256sum "$staged" | tee dsh-mobile-iroh-host-build-metadata.txt
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: iroh-host-${{ matrix.target }}
-          path: |
-            bin/dsh-mobile-iroh-host-${{ matrix.target }}*
-            dsh-mobile-iroh-host-build-metadata.txt
-          if-no-files-found: error
-
-  cloudflared-macos:
-    name: macOS cloudflared component
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        with:
-          node-version: 24.x
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-      - run: npx vitest run tests/cloudflared-component.test.ts --pool=threads --maxWorkers=1
-      - name: Install and inspect the pinned macOS components in temporary state
-        run: npm run smoke:cloudflared-component
 
   android:
     name: Android

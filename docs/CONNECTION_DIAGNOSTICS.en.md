@@ -41,7 +41,7 @@ This result requires comparison rather than marking public ingress failed or hea
 - **HTTP**: check whether provider policy or reverse-proxy routing blocks the health path. No pairing credentials are sent.
 - **Unknown**: insufficient evidence to classify; raw errors, URLs and response contents are not copied into the report.
 
-Working conversations with failed customization need separate manifest, CSS, script and event-stream investigation. Transport errors, parser rejection and upstream HTTP rejection are distinct; see [slow-link diagnostics](SLOW_CONNECTIONS.en.md). Local readiness for iroh or an own reverse proxy is not public-route acceptance; see [iroh](IROH.en.md) and [own reverse proxy](SELF_HOSTED_ORIGIN.en.md).
+Working conversations with failed customization need separate manifest, CSS, script and event-stream investigation. Transport errors, parser rejection and upstream HTTP rejection are distinct; see [slow-link diagnostics](SLOW_CONNECTIONS.en.md). Local readiness is not phone-side acceptance; verify from the phone.
 
 ## macOS: timeout when opening a workspace folder
 

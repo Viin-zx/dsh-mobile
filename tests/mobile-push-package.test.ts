@@ -33,10 +33,11 @@ it('serves the original icons from an extracted npm package outside its working 
     expect(record.files.map(file => file.path)).toEqual(expect.arrayContaining([
       'assets/mobile-push/icon-180.png', 'assets/mobile-push/icon-192.png', 'assets/mobile-push/icon-512.png',
     ]))
-    expect(record.filename).toMatch(/^dsh-mobile-[^/\\]+\.tgz$/u)
+    expect(record.filename).toBe(`${String(manifest.name).replace(/^@/u, '').replace(/\//gu, '-')}-${String(manifest.version)}.tgz`)
     const extracted = join(root, 'extracted')
     await mkdir(extracted)
-    await run('tar', ['-xzf', join(root, record.filename), '-C', extracted])
+    // A relative archive keeps GNU tar from reading the Windows drive colon as a remote host.
+    await run('tar', ['-xzf', record.filename, '-C', extracted.replaceAll('\\', '/')], { cwd: root })
     const entry = pathToFileURL(join(extracted, 'package', 'lib', 'index.mjs')).href
     const result = await run(process.execPath, ['--input-type=module', '-e', `
       import { createHash } from 'node:crypto';

@@ -17,6 +17,15 @@ val releaseSigningConfigured = listOf(
 
 // Full builds include iroh; compatibility builds explicitly omit JNI libraries.
 // Both variants retain the same application identity and release signer.
+// The account backend normally matches the desktop default; debug builds point at
+// the local fake backend so the emulator does not need a production round trip.
+val accountBaseUrlOverride = providers.gradleProperty("mauworkAccountBaseUrl")
+    .orElse(providers.environmentVariable("MAUWORK_ACCOUNT_BASE_URL"))
+fun accountBaseUrlField(value: String): String {
+    require(!value.contains('"') && !value.contains('\\')) { "mauworkAccountBaseUrl must be a plain URL" }
+    return "\"$value\""
+}
+
 val irohNativeEnabled = providers.gradleProperty("irohNative").orElse("true").get() == "true"
 val irohAbis = providers.gradleProperty("irohAbis").orElse("arm64-v8a,x86_64")
 val irohJniOutput = layout.buildDirectory.dir("generated/iroh/jniLibs")
@@ -78,8 +87,16 @@ android {
             // Android treat this as a separate app with its own data and pairing.
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            buildConfigField(
+                "String", "ACCOUNT_BASE_URL",
+                accountBaseUrlField(accountBaseUrlOverride.getOrElse("http://10.0.2.2:8080")),
+            )
         }
         release {
+            buildConfigField(
+                "String", "ACCOUNT_BASE_URL",
+                accountBaseUrlField(accountBaseUrlOverride.getOrElse("https://mioagent.zrshuiwu.com/prod-api")),
+            )
             isMinifyEnabled = true
             if (releaseSigningConfigured) signingConfig = signingConfigs.getByName("release")
             proguardFiles(

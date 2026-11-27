@@ -339,33 +339,53 @@ export class AccessController {
           this.rejectPairingAttempt(sourceKey, now)
         }
         this.pairingWindow = undefined
-        const active = this.devices.filter(device => device.revokedAt === undefined && device.expiresAt > now)
-        if (active.length >= this.options.maxDevices) throw new AccessError(409, 'device_limit')
-
-        const deviceToken = opaqueToken()
-        const device: StoredDevice = Object.freeze({
-          id: randomBytes(16).toString('hex'),
-          label: normalizeLabel(label),
-          tokenDigest: digestHex(deviceToken),
-          createdAt: now,
-          expiresAt: now + this.options.deviceTtlMs,
-          lastSeenAt: now,
-          ...(this.options.pairingInstanceId === undefined ? {} : { nativeInstanceId: this.options.pairingInstanceId }),
-        })
-        const retained = this.devices.filter(candidate => candidate.revokedAt === undefined && candidate.expiresAt > now)
-        const next = [...retained, device]
-        await this.store.save(this.snapshot(next))
-        this.devices = next
-        const session = this.createSession(device, now)
-        return Object.freeze({
-          ...session,
-          deviceToken,
-          deviceExpiresAt: device.expiresAt,
-        })
+        return this.issueLocked(label, now)
       })
     } finally {
       this.pairPending = false
     }
+  }
+
+  /**
+   * Issue one persistent device credential without a pairing window.
+   *
+   * Account-directory redemption calls this only after the backend ticket and
+   * phone signature have been verified, so the granted authority matches a QR
+   * pairing exactly: same device record, token digest, and initial Session.
+   *
+   * @param label - phone name shown in the device list; defaults to `Mobile device`.
+   * @returns the same one-time credential set a QR pairing returns.
+   * @throws AccessError 409 when the device limit is reached.
+   */
+  async issueDevice(label?: string): Promise<PairingResult> {
+    this.requireInitialized()
+    return this.exclusive(async () => this.issueLocked(label, this.now()))
+  }
+
+  /** Create and persist one device plus its first Session; caller holds the mutation lock. */
+  private async issueLocked(label: string | undefined, now: number): Promise<PairingResult> {
+    const active = this.devices.filter(device => device.revokedAt === undefined && device.expiresAt > now)
+    if (active.length >= this.options.maxDevices) throw new AccessError(409, 'device_limit')
+
+    const deviceToken = opaqueToken()
+    const device: StoredDevice = Object.freeze({
+      id: randomBytes(16).toString('hex'),
+      label: normalizeLabel(label),
+      tokenDigest: digestHex(deviceToken),
+      createdAt: now,
+      expiresAt: now + this.options.deviceTtlMs,
+      lastSeenAt: now,
+      ...(this.options.pairingInstanceId === undefined ? {} : { nativeInstanceId: this.options.pairingInstanceId }),
+    })
+    const next = [...active, device]
+    await this.store.save(this.snapshot(next))
+    this.devices = next
+    const session = this.createSession(device, now)
+    return Object.freeze({
+      ...session,
+      deviceToken,
+      deviceExpiresAt: device.expiresAt,
+    })
   }
 
   /** Exchange a valid persistent device credential for a new short Session. */

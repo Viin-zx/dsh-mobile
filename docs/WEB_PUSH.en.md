@@ -4,24 +4,24 @@
 
 > **Plugin 0.8.0 adds iPhone / iPad Web Push.** Pair in Safari, add the page to your Home Screen, then explicitly enable notifications inside DSH. Push targets capable iOS/iPadOS **18.4+ Home Screen web apps**; no native iOS app or notification SaaS account is needed.
 
-## Using DSH Mobile on iPhone and iPad
+## Using Mauwork on iPhone and iPad
 
-DSH Mobile runs as a plugin on your **computer**. On iPhone/iPad, open its dedicated Mobile Access page in **Safari**, pair with the computer, then optionally add it to the Home Screen as a web app (PWA). No native iOS app download is needed. Start with the [connection guide](<../README.en.md#connection-guide>); you can use DSH sessions and Workspaces without enabling notifications.
+Mauwork runs as a plugin on your **computer**. On iPhone/iPad, open its dedicated Mobile Access page in **Safari**, pair with the computer, then optionally add it to the Home Screen as a web app (PWA). No native iOS app download is needed. Start with the [connection guide](<../README.en.md#connection-guide>); you can use DSH sessions and Workspaces without enabling notifications.
 
 Home Screen installation does not provide offline DSH: the computer, DSH and its Mobile Gateway must stay running, and the phone must be able to reach the gateway to use it. The **18.4+ target below applies to optional Web Push**, not to ordinary browser access; browser compatibility still depends on the DSH frontend.
 
 ## Requirements
 
 - A capable iPhone/iPad Home Screen web app, opened in standalone mode, with the page-level `window.pushManager` API. The plugin detects capabilities rather than trusting a browser version string. Ordinary Safari tabs and unsupported browsers do not get a service-worker fallback.
-- A **stable, trusted HTTPS origin** and an existing DSH Mobile browser pairing. HTTP and continuing through a certificate warning are not supported push configurations. The Android app's private-CA pin does not make an iPhone browser trust that CA.
+- A **stable, trusted HTTPS origin** and an existing Mauwork browser pairing. HTTP and continuing through a certificate warning are not supported push configurations. The Android app's private-CA pin does not make an iPhone browser trust that CA.
 - Plugin **0.8.0 or later** on the computer, with DSH and the Mobile Gateway for the exact HTTPS origin running. Some DSH versions lack a public service push depends on; push is then disabled while ordinary Mobile access keeps working.
 - Outbound access to Apple's push infrastructure from the host and phone. No Apple developer membership, notification SaaS account or new public inbound port is required. This feature does not create a VPN, change certificates, open a firewall or configure a proxy.
 
-A publicly trusted private HTTPS hostname is architecturally eligible. The phone must still reach that origin to install, enable, authenticate and open a conversation. Delivery over a private/Tailscale origin is **unverified**; do not expose a private backend just to try push. Random tunnel hostnames are unsuitable for stable installation consent: an origin change never migrates authorization or subscriptions automatically. For persistent addresses, see [Cloudflare named tunnels](<CLOUDFLARE_TUNNEL.en.md>) or [your own HTTPS reverse proxy](<SELF_HOSTED_ORIGIN.en.md>); configuring an address alone does not prove push delivery.
+A publicly trusted private HTTPS hostname is architecturally eligible. The phone must still reach that origin to install, enable, authenticate and open a conversation. Delivery over a private network is **unverified**; do not expose a private backend just to try push. An unstable address is unsuitable for long-term installation consent: an origin change never migrates authorization or subscriptions automatically, and configuring an address alone does not prove push delivery.
 
 ## Enable explicitly
 
-1. Open and pair the dedicated DSH Mobile page on the intended HTTPS origin. Use Safari's **Share → Add to Home Screen**, then launch that icon rather than an ordinary tab. If a pairing-code form appears, follow the [fresh-code recovery steps](<#if-the-home-screen-app-shows-a-pairing-form>); do not reuse Safari's consumed code or clear existing pairing/site data as a shortcut.
+1. Open and pair the dedicated Mauwork page on the intended HTTPS origin. Use Safari's **Share → Add to Home Screen**, then launch that icon rather than an ordinary tab. If a pairing-code form appears, follow the [fresh-code recovery steps](<#if-the-home-screen-app-shows-a-pairing-form>); do not reuse Safari's consumed code or clear existing pairing/site data as a shortcut.
 2. **Inside the DSH page**, open **Settings → General** and find **Web push notifications**, separate from the Android **Task notifications** action. This is not the iPhone/iPad system Settings app.
 3. Select **Enable** and respond to the browser's permission prompt. Page load, reconnect and host restart never request permission or subscribe automatically. Enable completes only after the host saves consent.
 4. Choose the categories you want. **Send test** allows one request per installation per minute, with a 60-second TTL; its success means **accepted by the push provider**, not delivered, displayed, read or answered on the phone.

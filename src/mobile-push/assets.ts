@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
-import { dirname, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
+import { packageRoot as installedPackageRoot } from '../package-root.js'
 
 export interface MobilePushAssetResponse {
   readonly contentType: 'application/manifest+json; charset=utf-8' | 'image/png'
@@ -37,12 +37,9 @@ export function createMobilePushAssetLoader(packageRoot: string): (path: string)
   }
 }
 
-// Resolve the package's exported package.json so bundled lib/index.mjs and source
-// both anchor at the package root, independent of module depth or process.cwd().
-const packageRoot = dirname(createRequire(import.meta.url).resolve('dsh-mobile/package.json'))
-const loadFromPackage = createMobilePushAssetLoader(packageRoot)
+const loadFromPackage = createMobilePushAssetLoader(installedPackageRoot)
 
 /** Return only a known push manifest/icon; optional packageRoot enables explicit host injection. */
-export function mobilePushAsset(path: string, root = packageRoot): Promise<MobilePushAssetResponse | undefined> {
-  return root === packageRoot ? loadFromPackage(path) : createMobilePushAssetLoader(root)(path)
+export function mobilePushAsset(path: string, root = installedPackageRoot): Promise<MobilePushAssetResponse | undefined> {
+  return root === installedPackageRoot ? loadFromPackage(path) : createMobilePushAssetLoader(root)(path)
 }

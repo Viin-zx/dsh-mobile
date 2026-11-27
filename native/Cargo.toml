@@ -2,4 +2,4 @@
 # Members build independently (`cargo build -p <name>`) but resolve one lockfile.
 [workspace]
 resolver = "2"
-members = ["iroh-host", "iroh-core", "iroh-android-transport"]
+members = ["iroh-core", "iroh-android-transport"]

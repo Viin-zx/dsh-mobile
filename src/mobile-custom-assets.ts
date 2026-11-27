@@ -1,5 +1,14 @@
 import type { MobileControlLocale } from './client-messages.js'
 
+/** Maximum sizes accepted for legacy mobile customization resources. */
+export const LEGACY_CUSTOM_ASSET_LIMIT = 256 * 1024
+
+/** Maximum sizes accepted for the extension scripts and styles a mobile page loads. */
+export const CUSTOM_ASSET_LIMITS = Object.freeze({
+  script: 1024 * 1024,
+  css: 512 * 1024,
+})
+
 /** Failures that can be reported without exposing authentication or local file contents. */
 export type MobileAssetLoadFailure = 'gateway_required' | 'authentication_required' | 'manifest_unavailable' | 'manifest_invalid' | 'resource_unavailable' | 'refresh_failed'
 

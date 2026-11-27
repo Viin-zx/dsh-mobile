@@ -44,6 +44,7 @@ internal class HttpBootAssetFetcher(
     private val transport: TransportEndpoint = LocalTransport,
     private val caCertificate: ByteArray?,
     private val userAgent: String?,
+    private val leafFingerprint: String? = null,
     private val cookieProvider: (String) -> String? = { url -> CookieManager.getInstance().getCookie(url) },
     private val connectTimeoutMs: Int = BOOT_ASSET_CONNECT_TIMEOUT_MS,
     private val readTimeoutMs: Int = BOOT_ASSET_READ_TIMEOUT_MS,
@@ -63,7 +64,11 @@ internal class HttpBootAssetFetcher(
             ?: return BootAssetFetch.Failed
         cancellation.onCancel { runCatching { connection.disconnect() } }
         return try {
-            if (caCertificate != null) connection.sslSocketFactory = PinnedTls.socketFactory(caCertificate)
+            if (leafFingerprint != null) {
+                val trust = DirectoryServerTrust.LeafFingerprint(leafFingerprint)
+                connection.sslSocketFactory = DirectoryTls.socketFactory(trust)
+                DirectoryTls.hostnameVerifier(trust)?.let { connection.hostnameVerifier = it }
+            } else if (caCertificate != null) connection.sslSocketFactory = PinnedTls.socketFactory(caCertificate)
             connection.instanceFollowRedirects = false
             connection.connectTimeout = connectTimeoutMs
             connection.readTimeout = readTimeoutMs

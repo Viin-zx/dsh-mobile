@@ -10,8 +10,7 @@
  *
  * This module is dependency-free and side-effect-free on purpose: it is the
  * single classification source shared by every face of the plugin — the Node
- * side (`config.ts`, `cloudflared-tunnel.ts`, `origin-proxy-config.ts`,
- * `vps-deploy.ts`, `gateway.ts`, `network.ts`, `frp-config.ts`) and the browser
+ * side (`config.ts`, `gateway.ts`, `network.ts`, `lan-setup.ts`) and the browser
  * Client face that cannot reach `node:net` — so both classify a given literal
  * identically. Callers rely on the strict reading above and never post-process
  * the literal afterwards, so changing the accept/reject boundary here changes

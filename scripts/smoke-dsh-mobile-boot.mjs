@@ -353,8 +353,8 @@ async function inspectBrowser(baseUrl, logs, directoryRoot) {
     }
     const plan = await phone.evaluate(() => window.__DSH_BOOT__)
     if (injectedFailure && !injected) throw new Error('Negative control did not intercept any DSH client script')
-    if (!Array.isArray(plan?.entries) || !plan.entries.some(row => row.id === 'dsh-mobile')) {
-      throw new Error(`Real DSH boot manifest did not contain dsh-mobile: entries=${sanitized(JSON.stringify(plan?.entries?.map(row => row.id) ?? []))}`)
+    if (!Array.isArray(plan?.entries) || !plan.entries.some(row => row.id === '@mauwork/mobile-access')) {
+      throw new Error(`Real DSH boot manifest did not contain @mauwork/mobile-access: entries=${sanitized(JSON.stringify(plan?.entries?.map(row => row.id) ?? []))}`)
     }
     if (!excludedClientModules.includes('dsh-mobile-question-fixes')) {
       if (!plan.entries.some(row => row.id === 'dsh-mobile-question-fixes')) {

@@ -4,7 +4,7 @@
 
 > 验收级别与数字出处见[插件移动端基线](MOBILE_PLUGIN_BASELINE.md)；本文负责做法与示例。
 
-这份指南面向 DSH 插件作者，目标是**小屏可用，桌面功能不回退**。DSH Mobile 提供连接、页面布局和公共入口，不会逐个重排第三方插件的内部控件。可以先用浏览器完成适配，再补充真机验证；没有 Android 设备并不妨碍开始。
+这份指南面向 DSH 插件作者，目标是**小屏可用，桌面功能不回退**。Mauwork 提供连接、页面布局和公共入口，不会逐个重排第三方插件的内部控件。可以先用浏览器完成适配，再补充真机验证；没有 Android 设备并不妨碍开始。
 
 ## 先确认面板所在位置
 
@@ -24,7 +24,7 @@ Android 返回不是浏览器的 `popstate`：App 会先派发可取消的 `dsh-
 
 - 自己全屏展开面板或浮层的插件，必须监听 `dsh-mobile:native-back`，在展开时收起并调用 `preventDefault()`；只监听 DOM 的 Escape 或 `popstate` 不足以接管 Android 返回。
 - 不要假设 `env(safe-area-inset-top)` 在 Android WebView 中可用：App 通常已按系统栏内缩 WebView，页面里的 `env()` 经常是 0。`position:fixed; top:0` 的自建宿主会紧贴页面顶部，顶部按钮可能被状态栏或刘海挡住；请把控件放在页面顶部以下，或提供不依赖顶部安全区的收起入口。
-- 优先通过公开 slot（`main`、侧栏、右栏或 overlay）渲染。DSH Mobile 会为 `main` 面板提供返回栏，并处理 details/rightbar 的返回；直接 `appendChild(document.body)` 的全屏宿主不会进入移动布局，也不会获得这些行为。
+- 优先通过公开 slot（`main`、侧栏、右栏或 overlay）渲染。Mauwork 会为 `main` 面板提供返回栏，并处理 details/rightbar 的返回；直接 `appendChild(document.body)` 的全屏宿主不会进入移动布局，也不会获得这些行为。
 - 持久化展开态时，窄屏应默认收起，或保证收起入口在顶部安全区之外。
 
 ## 按可用空间适配
@@ -194,7 +194,7 @@ if (!hit) throw new Error('Save target is obscured')
 ```markdown
 ## 插件与小屏
 - 插件名和版本：
-- DSH、DSH Mobile 与 App/浏览器版本：
+- DSH、Mauwork 与 App/浏览器版本：
 - 面板位置与可用宽度（主面板 / 侧栏 / 浮层）：
 - 复现步骤、期望与实际表现：
 - 截图及可定位的控件（隐藏凭据和私人内容）：
@@ -220,7 +220,7 @@ if (!hit) throw new Error('Save target is obscured')
 
 本指南来自社区插件适配实践与 [#279 讨论](https://github.com/saya-ch/dsh-mobile/discussions/279)，提供可复用的实现与验收思路，不代表这里已独立验证任何第三方插件的新版本。主题细节还可参考[皮肤与移动布局](SKIN_COMPATIBILITY.md)。
 
-DSH Mobile 不按第三方私有类名维护通用覆盖表，也不保证依赖原生窗口的插件能在远程页面直接使用。适配应由拥有该组件的插件维护，并使用 DSH 的公开扩展接口；发现宿主缺失的能力时应单独报告，不修改已安装的 DSH 产物来绕过问题。
+Mauwork 不按第三方私有类名维护通用覆盖表，也不保证依赖原生窗口的插件能在远程页面直接使用。适配应由拥有该组件的插件维护，并使用 DSH 的公开扩展接口；发现宿主缺失的能力时应单独报告，不修改已安装的 DSH 产物来绕过问题。
 
 ## 侧栏底部入口与社区 UI 约定
 

@@ -8,13 +8,16 @@ internal data class GatewayOrigin private constructor(
     val host: String,
     val port: Int,
 ) {
-    /** The canonical value persisted by the app and safe to share without page state. */
-    val serialized: String
+    /** Host and non-default port, matching the HTTP Host header and the credential's `host` field. */
+    val authority: String
         get() {
             val renderedHost = if (host.contains(':')) "[$host]" else host
-            val renderedPort = if (port == HTTPS_PORT) "" else ":$port"
-            return "https://$renderedHost$renderedPort"
+            return if (port == HTTPS_PORT) renderedHost else "$renderedHost:$port"
         }
+
+    /** The canonical value persisted by the app and safe to share without page state. */
+    val serialized: String
+        get() = "https://$authority"
 
     companion object {
         private const val HTTPS_PORT = 443

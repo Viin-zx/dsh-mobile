@@ -10,7 +10,7 @@ export const OWNED_BOOT_BUNDLE_LIMIT = 8 * 1024 * 1024
 
 /**
  * Largest customization asset the gateway serves
- * (`LEGACY_CUSTOM_ASSET_LIMIT` in `src/extension-limits.ts`; the same test keeps them equal).
+ * (`LEGACY_CUSTOM_ASSET_LIMIT` in `src/mobile-custom-assets.ts`; the same test keeps them equal).
  */
 export const CUSTOMIZATION_ASSET_LIMIT = 256 * 1024
 

@@ -136,7 +136,7 @@ export async function within(promise, timeoutMs, failure) {
  */
 export async function createMobileProfile(root, {
   tarball, dshBin, excludedClientModules = [], compressedWebSocket = false, missingCompanion = false,
-  extraPatches = [], hostExecution, packageStoreDirectory, packageImportMethod, websocketCompressionPaths,
+  extraPatches = [], packageStoreDirectory, packageImportMethod, websocketCompressionPaths,
 }) {
   const home = join(root, 'home')
   const profile = join(home, 'profiles', 'web')
@@ -161,7 +161,6 @@ export async function createMobileProfile(root, {
       customCssFile: join(mobileState, 'mobile.css'),
       customScriptFile: join(mobileState, 'mobile.js'),
       initiallyEnabled: true,
-      ...(hostExecution === undefined ? {} : { hostExecution }),
       ...(excludedClientModules.length > 0 ? { excludedClientModules } : {}),
       ...(compression === undefined ? {} : { websocketCompression: compression }),
       listenHost: '127.0.0.1',
@@ -172,7 +171,7 @@ export async function createMobileProfile(root, {
   }, ...extraPatches]) + '\n')
   await writeFile(join(profile, 'pnpm-workspace.yaml'), mobileProfilePnpmConfiguration({ packageStoreDirectory, packageImportMethod }))
   await installPackedBundle(tarball, profile, { dshBin })
-  const installed = join(profile, 'node_modules', 'dsh-mobile')
+  const installed = join(profile, 'node_modules', '@mauwork', 'mobile-access')
   await assertProfileComponents(installed)
   if (missingCompanion) {
     const companion = join(installed, 'packages', 'question-fixes')

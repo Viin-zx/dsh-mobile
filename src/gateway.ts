@@ -2,7 +2,7 @@ import { createHash, randomUUID, randomBytes, X509Certificate } from 'node:crypt
 import { createSocket, type Socket as DatagramSocket } from 'node:dgram'
 import { lstat, readFile, stat } from 'node:fs/promises'
 import { hostname } from 'node:os'
-import { basename, dirname, extname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
 import {
   STATUS_CODES,
@@ -38,6 +38,7 @@ import { AuthFailureRecorder, type AuthFailureEntry } from './auth-failure-log.j
 export type { AuthFailureEntry } from './auth-failure-log.js'
 import { HttpFailureRecorder, type HttpFailureEntry } from './http-failure-log.js'
 export type { HttpFailureEntry } from './http-failure-log.js'
+export { LEGACY_CUSTOM_ASSET_LIMIT } from './mobile-custom-assets.js'
 import { ApiLatencyRecorder, boundedApiPath, type ApiLatencyEntry } from './api-latency-log.js'
 import {
   CATALOG_MUTATION_METHODS,
@@ -55,7 +56,7 @@ import { ClientModulePreferenceStore, parseExcludedClientModules, type ClientMod
 import { renderClientModuleRecoveryPage } from './client-module-recovery.js'
 import { ensureMobileCompatibility, ensureMobileGatewayMarker, MOBILE_COMPAT_PATH, mobileCompatibilityRevision, mobileCompatibilityRevisionPath } from './mobile-compat-bootstrap.js'
 import { ensureMobileViewport, MOBILE_VIEWPORT_CONTENT } from './mobile-viewport.js'
-import { LEGACY_CUSTOM_ASSET_LIMIT } from './extension-limits.js'
+import { LEGACY_CUSTOM_ASSET_LIMIT } from './mobile-custom-assets.js'
 import { MOBILE_CLIENT_GRAPH_PATH, MOBILE_DOCUMENT_VIEW_HEADER } from './mobile-graph-follower.js'
 import { matchesIfNoneMatch, weakenEntityTag } from './http-cache.js'
 import { createMobileGraphEventTransform } from './mobile-graph-events.js'
@@ -76,7 +77,10 @@ import {
   SESSION_COOKIE,
   setSecurityHeaders,
   WS_PATHS,
+  type RequestTarget,
 } from './http-security.js'
+import type { ApprovalOutcome } from './directory/approvals.js'
+import type { RedeemDecision } from './directory/redeem.js'
 import {
   authenticatedCookie,
   browserAuthCookies,
@@ -96,13 +100,11 @@ import type { DeviceStore } from './storage.js'
 import { createWorkspaceDirectory, listComputerImages, listWorkspaceDirectories, readComputerImage } from './computer-images.js'
 import {
   disposeLateExtensionResponse,
-  EXTENSION_LIMITS,
   MobileExtensionError,
   type MobileAccessService,
   type MobileRouteRequest,
   type MobileRouteResponse,
 } from './extensions.js'
-import { isPreparedJson } from './extension-worker.js'
 import {
   renderLoginPage,
   renderLoginScript,
@@ -117,6 +119,23 @@ import type { PushConfig, PushEnrollment, PushMutationGuard, PushOwner, PushPref
 import type { PushGatewayService } from './mobile-push/gateway.js'
 
 type GatewayServer = HttpServer | HttpsServer
+
+/** Account-directory pairing served on the external listener. */
+export interface DirectoryPairingHandlers {
+  /**
+   * Exchange a backend ticket for a credential or a pending approval.
+   *
+   * @param body - parsed JSON body from the phone.
+   * @param origin - exact Origin the phone reached this computer through.
+   */
+  redeem(body: unknown, origin: string): Promise<RedeemDecision>
+  /**
+   * Poll one approval by id.
+   *
+   * @param approvalId - id returned by `redeem`.
+   */
+  approvalStatus(approvalId: unknown): ApprovalOutcome | undefined
+}
 
 interface ActiveRequest {
   readonly sessionKey: string
@@ -313,7 +332,7 @@ const CUSTOM_STYLE_FALLBACK = '/* Add mobile overrides in the DSH home mobile-ac
 const CUSTOM_SCRIPT_FALLBACK = 'window.dshMobile?.register(() => undefined)\n'
 const EXTENSION_CHANGE_POLL_MS = 2_000
 const EXTENSION_EVENT_HEARTBEAT_MS = 15_000
-const MOBILE_CLIENT_MODULE = 'dsh-mobile'
+const MOBILE_CLIENT_MODULE = '@mauwork/mobile-access'
 const CONNECTION_MODULE = '@deepseek-ai/dsh-client-connection'
 const RUNTIME_MODULE = '@deepseek-ai/dsh-client-runtime'
 const RENDERER_MODULE = '@deepseek-ai/dsh-client-ui-renderer'
@@ -1330,7 +1349,6 @@ function discoveryFailure(error: unknown): { readonly code: string; readonly mes
 function extensionTarget(pathname: string):
   | { readonly kind: 'manifest' }
   | { readonly kind: 'events' }
-  | { readonly kind: 'script' | 'style' | 'asset'; readonly id: string; readonly path?: string }
   | { readonly kind: 'action'; readonly id: string; readonly action: string }
   | { readonly kind: 'route'; readonly id: string; readonly path: string }
   | undefined {
@@ -1342,20 +1360,9 @@ function extensionTarget(pathname: string):
   const id = parts.shift()
   if (id === undefined || !/^[a-z][a-z0-9-]{0,63}$/u.test(id)) return undefined
   const leaf = parts.shift()
-  if (leaf === 'mobile.js' && parts.length === 0) return { kind: 'script', id }
-  if (leaf === 'mobile.css' && parts.length === 0) return { kind: 'style', id }
-  if (leaf === 'assets' && parts.length > 0) return { kind: 'asset', id, path: parts.join('/') }
   if (leaf === 'actions' && parts.length === 1 && /^[a-z][a-z0-9-]{0,63}$/u.test(parts[0]!)) return { kind: 'action', id, action: parts[0]! }
   if (leaf === 'routes') return { kind: 'route', id, path: `/${parts.join('/')}`.replace(/\/{2,}/gu, '/') }
   return undefined
-}
-
-const EXTENSION_GENERATION_HEADER = 'x-dsh-mobile-extension-generation'
-
-function extensionGeneration(value: string | undefined): string | undefined {
-  if (value === undefined) return undefined
-  if (!/^[a-f\d]{64}$/u.test(value)) throw new HttpError(400, 'invalid_extension_generation')
-  return value
 }
 
 function mobileBootBatchKey(pathname: string): string | undefined {
@@ -1393,29 +1400,13 @@ function extensionRequestHeaders(headers: IncomingHttpHeaders): Readonly<Record<
   return Object.freeze(output)
 }
 
-function extensionContentType(path: string): string {
-  const type = {
-    '.css': 'text/css; charset=utf-8',
-    '.csv': 'text/csv; charset=utf-8',
-    '.gif': 'image/gif',
-    '.html': 'text/html; charset=utf-8',
-    '.jpeg': 'image/jpeg',
-    '.jpg': 'image/jpeg',
-    '.js': 'text/javascript; charset=utf-8',
-    '.json': 'application/json; charset=utf-8',
-    '.png': 'image/png',
-    '.svg': 'image/svg+xml',
-    '.webp': 'image/webp',
-  }[extname(path).toLowerCase()]
-  return type ?? 'application/octet-stream'
-}
-
 /** Authenticated TLS edge in front of the ordinary loopback-only DSH Web server. */
 export class MobileAccessGateway {
   readonly access: AccessController
   private readonly listenerTlsEnabled: boolean
   private readonly tlsEnabled: boolean
   private policy: RequestTrustPolicy | undefined
+  private relayOrigin: string | undefined
   private server: GatewayServer | undefined
   private discoverySocket: DatagramSocket | undefined
   private discoveryTimer: NodeJS.Timeout | undefined
@@ -1476,12 +1467,12 @@ export class MobileAccessGateway {
   private detachPushOrigin: (() => void) | undefined
   private readonly pushDeviceRevocations = new Set<Promise<void>>()
   private readonly pushTestsInFlight = new Set<string>()
-  private readonly removeExtensionContentListener: () => void
   private readonly renewFailureLimiter: BoundedRateLimiter
   private readonly renewDeviceLimiter: BoundedRateLimiter
   private readonly renewInFlight = new Set<string>()
   private readonly probeFailureLimiter: BoundedRateLimiter
   private readonly probeDeviceLimiter: BoundedRateLimiter
+  private readonly directoryLimiter: BoundedRateLimiter
   private readonly probeInFlight = new Set<string>()
   private readonly clientModulePreferences: ClientModulePreferenceStore
   private readonly clientModuleSizeCache = new Map<string, { at: number; bytes: number; gzipBytes: number }>()
@@ -1510,6 +1501,7 @@ export class MobileAccessGateway {
     upstreamAuthLog?: (entry: UpstreamAuthEntry) => void,
     apiLatencyLog?: (entry: ApiLatencyEntry) => void,
     private readonly pushGateway?: PushGatewayService,
+    private readonly directory?: () => DirectoryPairingHandlers | undefined,
   ) {
     this.authFailures = new AuthFailureRecorder(authFailureLog)
     this.httpFailures = new HttpFailureRecorder(httpFailureLog)
@@ -1538,6 +1530,11 @@ export class MobileAccessGateway {
     this.renewDeviceLimiter = new BoundedRateLimiter(renewLimit, config.rateLimitWindowMs, config.maxDevices)
     this.probeFailureLimiter = new BoundedRateLimiter(probeLimit, config.rateLimitWindowMs, config.maxRateLimitKeys)
     this.probeDeviceLimiter = new BoundedRateLimiter(probeLimit, config.rateLimitWindowMs, config.maxDevices)
+    // A waiting phone polls its approval every two seconds; the limit covers
+    // polling plus retries without letting a peer probe freely.
+    this.directoryLimiter = new BoundedRateLimiter(
+      Math.min(600, Math.max(60, config.maxPairingAttempts * 8)), config.rateLimitWindowMs, config.maxRateLimitKeys,
+    )
     this.removePushDeviceListener = this.access.onDevicesRemoved(ids => {
       const invalidate = this.pushGateway?.invalidateDevices
       if (invalidate === undefined) return
@@ -1569,9 +1566,6 @@ export class MobileAccessGateway {
         this.abortSessionResources(authorization.sessionKey)
       }
     })
-    this.removeExtensionContentListener = this.extensions?.onContentChanged(() => {
-      this.broadcastExtensionChange()
-    }) ?? (() => undefined)
   }
 
   /** Initialize durable state, validate TLS, and bind the externally reachable listener. */
@@ -1659,12 +1653,7 @@ export class MobileAccessGateway {
       const address = server.address()
       if (address === null || typeof address === 'string') throw new Error('gateway listener has no TCP address')
       this.listenerPort = address.port
-      this.policy = new RequestTrustPolicy(
-        this.config.authorities,
-        address.port,
-        this.config.allowedCidrs,
-        this.tlsEnabled,
-      )
+      this.installTrustPolicy()
       if (this.pushGateway?.attachOrigin !== undefined) {
         try {
           this.detachPushOrigin = this.pushGateway.attachOrigin({
@@ -1832,7 +1821,6 @@ export class MobileAccessGateway {
     this.removePushDeviceListener()
     if (this.extensionChangeTimer !== undefined) clearInterval(this.extensionChangeTimer)
     this.extensionChangeTimer = undefined
-    this.removeExtensionContentListener()
     if (this.discoveryTimer !== undefined) clearInterval(this.discoveryTimer)
     this.discoveryTimer = undefined
     await this.closeBonjour()
@@ -1910,6 +1898,42 @@ export class MobileAccessGateway {
     })
   }
 
+  /**
+   * Accept the relay's public origin on this listener in addition to the
+   * configured authorities; `undefined` removes it. Safe before or after start.
+   *
+   * @param origin - HTTPS origin issued by the account backend.
+   */
+  setRelayOrigin(origin: string | undefined): void {
+    this.relayOrigin = origin
+    this.installTrustPolicy()
+  }
+
+  private installTrustPolicy(): void {
+    const port = this.listenerPort
+    if (port === undefined) return
+    const authorities = [...this.config.authorities]
+    if (this.relayOrigin !== undefined) {
+      const url = new URL(this.relayOrigin)
+      authorities.push({ hostname: url.hostname, port: Number(url.port === '' ? '443' : url.port) })
+    }
+    this.policy = new RequestTrustPolicy(authorities, port, this.config.allowedCidrs, this.tlsEnabled)
+  }
+
+  /**
+   * Issue one device credential through the same write path as QR pairing.
+   *
+   * Account-directory redemption reaches this only after the directory runtime
+   * has verified the backend ticket and the phone signature.
+   *
+   * @param label - phone name shown in the paired-device list.
+   * @returns the persistent device token the phone stores.
+   */
+  async issueDevice(label: string): Promise<{ readonly token: string }> {
+    const result = await this.access.issueDevice(label)
+    return Object.freeze({ token: result.deviceToken })
+  }
+
   private requirePolicy(): RequestTrustPolicy {
     if (this.policy === undefined || this.closing) throw new HttpError(503, 'unavailable')
     return this.policy
@@ -1982,6 +2006,48 @@ export class MobileAccessGateway {
     } finally {
       inFlight.delete(device.deviceId)
     }
+  }
+
+  /**
+   * Serve the two unauthenticated account-directory endpoints.
+   *
+   * A phone has no device credential yet, so the backend ticket and its
+   * signature are the only admission; ticket failures stay uniform.
+   */
+  private async handleDirectoryPairing(
+    target: RequestTarget,
+    request: IncomingMessage,
+    response: ServerResponse,
+    policy: RequestTrustPolicy,
+  ): Promise<void> {
+    if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed')
+    if (target.search !== '') throw new HttpError(400, 'bad_request')
+    if (!this.tlsEnabled) throw new HttpError(403, 'tls_required')
+    const directory = this.directory?.()
+    if (directory === undefined) throw new HttpError(503, 'directory_unavailable')
+    if (!this.directoryLimiter.take(request.socket.remoteAddress ?? 'unknown', Date.now())) {
+      throw new HttpError(429, 'rate_limited')
+    }
+    const origin = policy.canonicalOrigin(request.headers.origin)
+    if (origin === undefined) throw new HttpError(403, 'forbidden')
+    const body = await readJsonObject(request, MAX_CONTROL_BODY_BYTES)
+    if (target.decodedPathname === `${AUTH_PREFIX}/directory/redeem`) {
+      const decision = await directory.redeem(body, origin)
+      if (decision.kind === 'granted') {
+        sendJson(response, 200, decision.credential, this.tlsEnabled)
+        return
+      }
+      if (decision.kind === 'pending') {
+        sendJson(response, 202, { approvalId: decision.approvalId, expiresAt: decision.expiresAt }, this.tlsEnabled)
+        return
+      }
+      throw new HttpError(400, 'directory/redeem-rejected')
+    }
+    const outcome = directory.approvalStatus(body.approvalId)
+    if (outcome === undefined) throw new HttpError(404, 'not_found')
+    sendJson(response, 200, outcome.credential === undefined
+      ? { status: outcome.status }
+      : { status: outcome.status, ...outcome.credential }, this.tlsEnabled)
   }
 
   private async handlePair(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -2246,6 +2312,11 @@ export class MobileAccessGateway {
       throw new HttpError(404, 'not_found')
     }
     if (request.method === 'TRACE' || request.method === 'CONNECT') throw new HttpError(405, 'method_not_allowed')
+    if (target.decodedPathname === `${AUTH_PREFIX}/directory/redeem`
+      || target.decodedPathname === `${AUTH_PREFIX}/directory/approval-status`) {
+      await this.handleDirectoryPairing(target, request, response, policy)
+      return
+    }
 
     if (target.search === '' && (request.method === 'GET' || request.method === 'HEAD')) {
       const asset = await mobilePushAsset(target.decodedPathname)
@@ -2735,65 +2806,22 @@ export class MobileAccessGateway {
         operation.release()
       }
     }
-    if (targetInfo.kind === 'script' || targetInfo.kind === 'style' || targetInfo.kind === 'asset') {
-      if (request.method !== 'GET' && request.method !== 'HEAD') throw new HttpError(405, 'method_not_allowed')
-      const generation = extensionGeneration(new URLSearchParams(target.search).get('generation') ?? undefined)
-      const operation = this.allocateRequest(authorization, response, {})
-      try {
-        const file = targetInfo.kind === 'script'
-          ? await extensions.readClientFile(targetInfo.id, 'script', operation.signal, generation)
-          : targetInfo.kind === 'style'
-            ? await extensions.readClientFile(targetInfo.id, 'style', operation.signal, generation)
-            : await extensions.readAsset(targetInfo.id, targetInfo.path ?? '', operation.signal, generation)
-        const etag = `"${file.digest}"`
-        if (matchesIfNoneMatch(headerValue(request.headers, 'if-none-match'), etag)) {
-          setSecurityHeaders(response, this.tlsEnabled); response.writeHead(304, { ETag: etag }); response.end(); return
-        }
-        const contentType = targetInfo.kind === 'script'
-          ? 'text/javascript; charset=utf-8'
-          : targetInfo.kind === 'style' ? 'text/css; charset=utf-8' : extensionContentType(targetInfo.path ?? '')
-        setSecurityHeaders(response, this.tlsEnabled)
-        response.writeHead(200, { 'Content-Type': contentType, 'Content-Length': file.body.byteLength, ETag: etag })
-        if (request.method === 'HEAD') response.end(); else response.end(file.body)
-        return
-      } finally {
-        operation.release()
-      }
-    }
     if (targetInfo.kind === 'action') {
       if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed')
       const maximum = 1024 * 1024
       assertBoundedContentLength(request, maximum)
-      const generation = extensionGeneration(headerValue(request.headers, EXTENSION_GENERATION_HEADER))
       const operation = this.allocateRequest(authorization, response, {})
       const abort = new AbortController()
       // Release bookkeeping before signalling, so a closed response can never pin a slot.
       response.once('close', () => { operation.release(); abort.abort() })
-      const generationSignal = extensions.signal(targetInfo.id, generation)
-      const onGenerationAbort = (): void => { abort.abort(); if (!response.destroyed) response.destroy() }
-      generationSignal?.addEventListener('abort', onGenerationAbort, { once: true })
       try {
         const body = await readJsonObject(request, maximum)
-        const result = await extensions.invoke(targetInfo.id, targetInfo.action, body, { signal: abort.signal, deviceId: authorization.deviceId }, generation)
-        if (isPreparedJson(result)) {
-          // Worker mode: the extension result already crossed as worker-generated,
-          // size-checked JSON bytes. The gateway never serializes extension data;
-          // framing (guards, trailing newline) mirrors sendJson exactly.
-          if (result.bytes.byteLength > 4 * 1024 * 1024) throw new MobileExtensionError('extension_result_too_large', 'extension result is too large', 500)
-          if (!response.headersSent && !response.destroyed) {
-            const body = Buffer.concat([result.bytes, Buffer.from('\n')])
-            setSecurityHeaders(response, this.tlsEnabled)
-            response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': body.byteLength })
-            response.end(body)
-          }
-        } else {
-          let serialized: Buffer
-          try { serialized = Buffer.from(JSON.stringify(result)) } catch { throw new MobileExtensionError('extension_failed', 'extension action failed', 500) }
-          if (serialized.byteLength > 4 * 1024 * 1024) throw new MobileExtensionError('extension_result_too_large', 'extension result is too large', 500)
-          sendJson(response, 200, result, this.tlsEnabled)
-        }
+        const result = await extensions.invoke(targetInfo.id, targetInfo.action, body, { signal: abort.signal, deviceId: authorization.deviceId })
+        let serialized: Buffer
+        try { serialized = Buffer.from(JSON.stringify(result)) } catch { throw new MobileExtensionError('extension_failed', 'extension action failed', 500) }
+        if (serialized.byteLength > 4 * 1024 * 1024) throw new MobileExtensionError('extension_result_too_large', 'extension result is too large', 500)
+        sendJson(response, 200, result, this.tlsEnabled)
       } finally {
-        generationSignal?.removeEventListener('abort', onGenerationAbort)
         abort.abort(); operation.release()
       }
       return
@@ -2803,14 +2831,10 @@ export class MobileAccessGateway {
       if (!['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) throw new HttpError(405, 'method_not_allowed')
       const hasBody = method !== 'GET' && method !== 'HEAD'
       if (hasBody) assertBoundedContentLength(request, this.config.maxBodyBytes)
-      const generation = extensionGeneration(headerValue(request.headers, EXTENSION_GENERATION_HEADER))
       const operation = this.allocateRequest(authorization, response, {})
       const abort = new AbortController()
       // Release bookkeeping before signalling, so a closed response can never pin a slot.
       response.once('close', () => { operation.release(); abort.abort() })
-      const generationSignal = extensions.signal(targetInfo.id, generation)
-      const onGenerationAbort = (): void => { abort.abort(); if (!response.destroyed) response.destroy() }
-      generationSignal?.addEventListener('abort', onGenerationAbort, { once: true })
       try {
         const body = hasBody ? await readBoundedBody(request, this.config.maxBodyBytes) : Buffer.alloc(0)
         const parsed = new URL(target.raw, this.address().origin)
@@ -2818,10 +2842,9 @@ export class MobileAccessGateway {
           method, pathname: targetInfo.path, query: parsed.searchParams,
           headers: extensionRequestHeaders(request.headers), body, signal: abort.signal, deviceId: authorization.deviceId,
         }
-        const result = await extensions.route(targetInfo.id, method, targetInfo.path, routeRequest, generation)
+        const result = await extensions.route(targetInfo.id, method, targetInfo.path, routeRequest)
         await this.sendExtensionResponse(response, result, request.method === 'HEAD')
       } finally {
-        generationSignal?.removeEventListener('abort', onGenerationAbort)
         abort.abort(); operation.release()
       }
     }
@@ -4749,7 +4772,6 @@ export class MobileAccessGateway {
     for (const controller of this.clientModuleOperations) controller.abort()
     if (this.extensionChangeTimer !== undefined) clearInterval(this.extensionChangeTimer)
     this.extensionChangeTimer = undefined
-    this.removeExtensionContentListener()
     this.upstreamAuthRequest?.destroy()
     this.upstreamAuthRequest = undefined
     this.removeSessionListener()
@@ -4803,10 +4825,5 @@ export class MobileAccessGateway {
   /** Safe metadata helper for direct loopback integrations. */
   devices(): readonly DeviceSummary[] {
     return this.access.listDevices()
-  }
-
-  /** Status shown by the loopback mobile-access control card. */
-  extensionStatus(): { readonly loaded: number; readonly failed: number } {
-    return this.extensions?.status() ?? { loaded: 0, failed: 0 }
   }
 }

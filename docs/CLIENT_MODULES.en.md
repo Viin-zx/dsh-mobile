@@ -52,7 +52,7 @@ Modules whose package metadata is resolvable in the installation may also show t
 
 ## Data and authorization
 
-Selections are atomically stored in the computer's private DSH Mobile data directory, without copying conversation drafts. The catalog returns module IDs, required markers, dependencies, selections, and available sizes and package descriptions—not upstream download URLs, host file paths, or pairing credentials. A phone reads its own selection through the authenticated Gateway; changes and explicit measurements also require same-origin and CSRF checks.
+Selections are atomically stored in the computer's private Mauwork data directory, without copying conversation drafts. The catalog returns module IDs, required markers, dependencies, selections, and available sizes and package descriptions—not upstream download URLs, host file paths, or pairing credentials. A phone reads its own selection through the authenticated Gateway; changes and explicit measurements also require same-origin and CSRF checks.
 
 Revoking a pairing removes that identity's module override. To stop a phone from operating the computer, revoke the device on the computer rather than disabling one client component.
 

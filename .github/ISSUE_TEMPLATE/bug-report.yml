@@ -36,7 +36,7 @@ body:
     id: connection
     attributes:
       label: 连接方式 / Connection type
-      description: 例如局域网、Cloudflare 命名通道/快速隧道、cpolar、Tailscale、FRP、自备反代；面板问题可写不适用。
+      description: 例如局域网、账号中继远程访问；面板问题可写不适用。
   - type: textarea
     id: actual
     attributes:

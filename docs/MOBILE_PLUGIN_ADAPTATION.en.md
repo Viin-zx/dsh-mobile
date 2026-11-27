@@ -4,7 +4,7 @@
 
 > The acceptance levels and where the numbers come from are in the [plugin mobile baseline](MOBILE_PLUGIN_BASELINE.en.md); this guide covers the techniques.
 
-This guide is for DSH plugin authors, aiming for **usable small screens without desktop regressions**. DSH Mobile provides connectivity, page layout and shared entry points; it does not rearrange every third-party plugin's internal controls. Start in a browser, then add device acceptance; an Android device is not required to begin.
+This guide is for DSH plugin authors, aiming for **usable small screens without desktop regressions**. Mauwork provides connectivity, page layout and shared entry points; it does not rearrange every third-party plugin's internal controls. Start in a browser, then add device acceptance; an Android device is not required to begin.
 
 ## Identify where the panel is mounted
 
@@ -24,7 +24,7 @@ Android back is not the browser's `popstate`: the App first dispatches a cancela
 
 - A plugin that expands its own full-screen panel or overlay must listen for `dsh-mobile:native-back`, collapse while open, and call `preventDefault()`. Listening only for DOM Escape or `popstate` does not claim Android back.
 - Do not assume `env(safe-area-inset-top)` works in an Android WebView: the App normally insets the WebView for system bars, so `env()` is often 0 inside the page. A self-made host with `position:fixed; top:0` sits at the top of the page and its top controls can be hidden by the status bar or cutout; place controls below the page top, or offer a collapse control that does not depend on the top safe area.
-- Prefer public slots (`main`, sidebars, right panel or overlay). DSH Mobile provides a return bar for `main` panels and handles back for the details/rightbar; a full-screen host appended directly to `document.body` is not part of the mobile layout and gains none of that behavior.
+- Prefer public slots (`main`, sidebars, right panel or overlay). Mauwork provides a return bar for `main` panels and handles back for the details/rightbar; a full-screen host appended directly to `document.body` is not part of the mobile layout and gains none of that behavior.
 - When persisting an expanded state, default to collapsed on narrow screens, or keep the collapse control outside the top safe area.
 
 ## Adapt to available space
@@ -194,7 +194,7 @@ Browser emulation does not replace real WebView, keyboard, safe-area, momentum-s
 ```markdown
 ## Plugin on a small screen
 - Plugin name and version:
-- DSH, DSH Mobile and App/browser versions:
+- DSH, Mauwork and App/browser versions:
 - Panel location and available width (main / sidebar / overlay):
 - Reproduction steps, expected and actual behavior:
 - Screenshot and identifiable control (redact credentials and private content):
@@ -220,7 +220,7 @@ Browser emulation does not replace real WebView, keyboard, safe-area, momentum-s
 
 This guide draws on community plugin adaptation and [discussion #279](https://github.com/saya-ch/dsh-mobile/discussions/279). It offers reusable implementation and acceptance ideas, not an independent verification of a new third-party release. For theme-specific questions, see [Skins and mobile layout](SKIN_COMPATIBILITY.en.md).
 
-DSH Mobile does not maintain a universal override table keyed by third-party private class names, or guarantee that plugins requiring native windows work directly on remote pages. The plugin owning the component should maintain its adaptation through DSH's public extension points. Report missing host capabilities separately rather than modifying installed DSH artifacts to work around them.
+Mauwork does not maintain a universal override table keyed by third-party private class names, or guarantee that plugins requiring native windows work directly on remote pages. The plugin owning the component should maintain its adaptation through DSH's public extension points. Report missing host capabilities separately rather than modifying installed DSH artifacts to work around them.
 
 ## Sidebar footer entry and the community UI conventions
 

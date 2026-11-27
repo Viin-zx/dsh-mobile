@@ -10,7 +10,7 @@
  * trusting the last edit.
  *
  * The offline rule is what catches the common mistake: a `releases/download/<tag>/…`
- * or `releases/tag/<tag>` link must name one of the three track versions declared in
+ * or `releases/tag/<tag>` link must name one of the track versions declared in
  * this tree, and the asset file name must carry that same version. `--online` also
  * asks GitHub whether the release and each asset actually exist, which is what proves
  * a link resolves rather than merely looking plausible.
@@ -25,27 +25,16 @@ const read = path => readFileSync(resolve(root, path), 'utf8')
 
 const PLUGIN_VERSION = JSON.parse(read('package.json')).version
 const ANDROID_VERSION = JSON.parse(read('apps/mobile/release.json')).version
-const WINDOWS_VERSION = /<Version>([^<]+)<\/Version>/u.exec(
-  read('apps/windows/DshMobile.Win/DshMobile.Win.csproj'),
-)?.[1]?.trim()
-
-if (typeof WINDOWS_VERSION !== 'string' || WINDOWS_VERSION === '') {
-  console.error('readme release links failed: the client project declares no <Version>')
-  process.exit(1)
-}
 
 /** Track tag -> the version string the tag must equal. */
 const tracks = new Map([
   [`v${PLUGIN_VERSION}`, PLUGIN_VERSION],
   [`android-v${ANDROID_VERSION}`, ANDROID_VERSION],
-  [`windows-v${WINDOWS_VERSION}`, WINDOWS_VERSION],
 ])
 
 const documents = [
   'README.md',
   'README.en.md',
-  'apps/windows/README.md',
-  'apps/windows/README.en.md',
 ]
 
 const problems = []

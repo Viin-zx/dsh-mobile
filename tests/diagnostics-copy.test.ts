@@ -1,44 +1,20 @@
-import { describe, expect, it, onTestFailed } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { localizedDiagnosticEntryCopy } from '../src/client.js'
-import { DIAGNOSTIC_REASON_MESSAGES, MOBILE_CONTROL_MESSAGES } from '../src/client-messages.js'
+import { DIAGNOSTIC_REASON_MESSAGES } from '../src/client-messages.js'
 
 describe.each(['en', 'it', 'zh'] as const)('diagnostic copy (%s)', locale => {
-  const messages = MOBILE_CONTROL_MESSAGES[locale] as Record<string, string>
-  const controllerEntry = (controllerCode: unknown) => ({
-    reason: 'remote-controller-error',
-    facts: { provider: 'tailscale', controllerCode },
-  })
+  const catalog = DIAGNOSTIC_REASON_MESSAGES[locale] as Readonly<Record<string, readonly [string, string]>>
 
-  it.each(['sidecar_exited', 'some_unknown_future_code', 'constructor'])('retains the raw %s code in the detail', code => {
-    const copy = localizedDiagnosticEntryCopy(controllerEntry(code), locale)
-    expect(copy.detail).toBe(DIAGNOSTIC_REASON_MESSAGES[locale]['remote-controller-error'][0]
-      .replace('{provider}', 'Tailscale Funnel').replace('{controllerCode}', code))
-    expect(copy.action).toBe(code === 'sidecar_exited'
-      ? messages.controlChannelFailed
-      : DIAGNOSTIC_REASON_MESSAGES[locale]['remote-controller-error'][1])
-  })
-
-  it('keeps authorization guidance separate from the controller code', () => {
-    const copy = localizedDiagnosticEntryCopy(controllerEntry('funnel_https_required'), locale)
-    expect(copy.detail).toContain('funnel_https_required')
-    expect(copy.detail).not.toContain(messages.funnelHttps!)
-    expect(copy.detail).not.toMatch(/\.\.|。。/u)
-    expect(copy.action).toBe(messages.funnelHttps)
-  })
-
-  it('retains friendly explanations for codes without a specific diagnostic action', () => {
-    const copy = localizedDiagnosticEntryCopy({
-      reason: 'remote-controller-error',
-      facts: { provider: 'cloudflared', controllerCode: 'cloudflared_invalid_output' },
-    }, locale)
-    expect(copy.detail).toContain('cloudflared_invalid_output')
-    expect(copy.action).toBe(messages.cloudflaredOutputInvalid)
-  })
-
-  it.each([undefined, null, {}, { controllerCode: '' }, { controllerCode: 42 }, 'invalid'])('uses a localized failure when controller facts are missing (%j)', facts => {
-    const copy = localizedDiagnosticEntryCopy({ reason: 'remote-controller-error', facts }, locale)
-    expect(copy.detail).toBe(messages.remoteError)
-    expect(copy.action).toBe(DIAGNOSTIC_REASON_MESSAGES[locale]['remote-controller-error'][1])
+  it('localizes every deterministic reason with a non-empty detail and any required action', () => {
+    const englishKeys = Object.keys(DIAGNOSTIC_REASON_MESSAGES.en).sort()
+    const englishCatalog = DIAGNOSTIC_REASON_MESSAGES.en as Readonly<Record<string, readonly [string, string]>>
+    expect(Object.keys(DIAGNOSTIC_REASON_MESSAGES[locale]).sort()).toEqual(englishKeys)
+    for (const key of englishKeys) {
+      expect(catalog[key]![0].length, key).toBeGreaterThan(0)
+      // Informational entries carry no action; every reason the Host asks the user
+      // to act on must keep one in each locale.
+      if (englishCatalog[key]![1] !== '') expect(catalog[key]![1].length, key).toBeGreaterThan(0)
+    }
   })
 
   it('retains Host copy for unrecognized diagnostic reasons', () => {
@@ -51,33 +27,21 @@ describe.each(['en', 'it', 'zh'] as const)('diagnostic copy (%s)', locale => {
   it('retains complete versions and omits incomplete version fields', () => {
     const versions = { plugin: '1.2.3', dsh: '4.5.6', minimumAndroidApp: '7.8.9' }
     expect(localizedDiagnosticEntryCopy({ reason: 'versions-current' }, locale, versions).detail)
-      .toBe(`${DIAGNOSTIC_REASON_MESSAGES[locale]['versions-current'][0]} plugin 1.2.3, DSH 4.5.6, Android 7.8.9.`)
+      .toBe(`${catalog['versions-current']![0]} plugin 1.2.3, DSH 4.5.6, Android 7.8.9.`)
     expect(localizedDiagnosticEntryCopy({ reason: 'versions-current' }, locale, { plugin: '1.2.3' }).detail)
-      .toBe(DIAGNOSTIC_REASON_MESSAGES[locale]['versions-current'][0])
+      .toBe(catalog['versions-current']![0])
   })
 
-  it('retains proxy-specific copy and localized latency', () => {
-    const timings: { stage: string; wallMs: number; processCpuMs: number }[] = []
-    const measure = <T>(stage: 'localize' | 'detail-assertion' | 'action-assertion', action: () => T): T => {
-      const wallStart = performance.now()
-      const cpuStart = process.cpuUsage()
-      try {
-        return action()
-      } finally {
-        const cpu = process.cpuUsage(cpuStart)
-        timings.push({ stage, wallMs: performance.now() - wallStart, processCpuMs: (cpu.user + cpu.system) / 1000 })
-      }
+  it('interpolates interface and endpoint facts', () => {
+    expect(localizedDiagnosticEntryCopy({ reason: 'network-interface', facts: { interfaceName: 'Wi-Fi' } }, locale).detail)
+      .toBe(catalog['network-interface']![0].replace('{interfaceName}', 'Wi-Fi'))
+    expect(localizedDiagnosticEntryCopy({ reason: 'lan-ready', facts: { endpointSuffix: 'https://192.168.0.x:3443' } }, locale).detail)
+      .toBe(catalog['lan-ready']![0].replace('{endpointSuffix}', 'https://192.168.0.x:3443'))
+  })
+
+  it('falls back to empty facts instead of printing placeholders verbatim', () => {
+    for (const reason of ['network-interface', 'lan-ready']) {
+      expect(localizedDiagnosticEntryCopy({ reason }, locale).detail).not.toContain('{')
     }
-    onTestFailed(() => {
-      console.error('[diagnostic-copy-timing]', JSON.stringify({
-        locale, node: process.version, icu: process.versions.icu, timings,
-      }))
-    })
-    const proxyCopy = measure('localize', () => localizedDiagnosticEntryCopy({ reason: 'remote-ready', facts: {
-      provider: 'origin', viaProxy: true, latencyMs: 123, endpointSuffix: 'example.com',
-    } }, locale))
-    measure('detail-assertion', () => expect(proxyCopy.detail).toBe(DIAGNOSTIC_REASON_MESSAGES[locale]['remote-ready-via-proxy'][0]
-      .replace('{provider}', messages.originName!).replace('{latencyMs}', '123').replace('{endpointSuffix}', 'example.com')))
-    measure('action-assertion', () => expect(proxyCopy.action).toBe(DIAGNOSTIC_REASON_MESSAGES[locale]['remote-ready-via-proxy'][1]))
   })
 })

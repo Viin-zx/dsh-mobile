@@ -121,8 +121,13 @@ class BootAssetCachingWiringTest {
     fun theActivityWiresTheCacheAndClearsItWithSiteDataAndDeviceRemoval() {
         val text = source("MainActivity.kt")
         assertTrue(text.contains("private val bootAssetStore by lazy { BootAssetStore(File(filesDir, \"boot-assets\")) }"))
-        assertTrue(text.contains("fetcher = HttpBootAssetFetcher(origin, transport, caCertificate, userAgent)"))
-        assertTrue(text.contains("bootAssets = BootAssetResponder(createBootAssetCache(origin, caCertificate, browser.settings.userAgentString))"))
+        assertTrue(text.contains("fetcher = HttpBootAssetFetcher(origin, transport, caCertificate, userAgent, leafFingerprint)"))
+        assertTrue(
+            "A relay session's boot batches must carry the same pinned leaf as the page",
+            text.contains(
+                "bootAssets = BootAssetResponder(createBootAssetCache(origin, caCertificate, browser.settings.userAgentString, leafFingerprint))",
+            ),
+        )
 
         val clearSiteData = member(text, "private fun clearSiteData()")
         assertTrue(clearSiteData.contains("clearBootAssetStore()"))

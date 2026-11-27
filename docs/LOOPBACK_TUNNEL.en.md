@@ -21,18 +21,18 @@ Be precise about what this is: the plugin does **not** support the stcp protocol
 - You want stcp's access control: only a visitor holding the same `sk` can connect. frp's client-to-server connection uses TLS by default, while DSH's HTTPS still ends at the computer's gateway and is not parsed by frps.
 - The phone can run frpc (typically in Termux) and you accept reaching DSH on a local loopback address.
 
-If the computer has no public ingress and you would rather not maintain frps, prefer the [experimental iroh connection](IROH.en.md) or another remote channel.
+If you would rather not maintain frps yourself, use the account-directory relay in the panel; this page suits an existing self-hosted frps where the phone should reach DSH only through a loopback address.
 
-## Difference from iroh
+## Difference from the account-directory relay
 
-| | Loopback tunnel + your own frp stcp | iroh (experimental) |
+| | Loopback tunnel + your own frp stcp | Account-directory relay |
 | --- | --- | --- |
-| Who runs the channel | You deploy, configure and maintain frps and both frpc instances | The plugin downloads and starts a pinned sidecar |
-| Phone side | You run an frpc visitor in Termux or similar | The full Android app has a native transport |
-| Public server required | Yes, the frps control port must be reachable from both ends | No |
-| What the plugin owns | Accepting the loopback names, putting them in the certificate, offering a loopback pairing link | The whole channel, endpoint certificates and pairing descriptor |
+| Who runs the channel | You deploy, configure and maintain frps and both frpc instances | The deployment provides the relay and `frpc`; the plugin registers with the account and starts the relay client |
+| Phone side | You run an frpc visitor in Termux or similar | Sign in to the same Mauwork account and select the computer in the app |
+| Public server required | Yes, the frps control port must be reachable from both ends | Yes, your own relay must be reachable from the computer and the phone |
+| What the plugin owns | Accepting the loopback names, putting them in the certificate, offering a loopback pairing link | Account registration, subdomain and public-address reporting, pairing approval and the relay connection |
 
-Neither option guarantees a working connection: the route, firewalls, carrier and your frp configuration still decide the result.
+Neither option guarantees a working connection: the route, firewalls, carrier and your frp or relay configuration still decide the result.
 
 ## Topology
 
@@ -41,20 +41,20 @@ Phone app / phone browser
   └─ HTTPS → 127.0.0.1:3443 (frpc visitor listening on the phone)
        └─ stcp tunnel (relayed by your frps; only a visitor with the same sk may connect)
             └─ frpc on the computer (a type = stcp proxy)
-                 └─ computer LAN address:3443 (the DSH Mobile HTTPS gateway)
+                 └─ computer LAN address:3443 (the Mauwork HTTPS gateway)
 ```
 
 What the plugin changes: the gateway server certificate gains `127.0.0.1` and `::1` SANs, and the gateway also accepts the exact origins `https://127.0.0.1:<tunnel port>` and `https://[::1]:<tunnel port>`. Nothing else changes.
 
 ## Required: both ends must agree on the port
 
-> **Which port to use**: by default the visitor's `bindPort` on the phone is the **DSH Mobile gateway listener port on the computer** (default `3443`), and the computer-side frpc `localPort` uses the same port. If you want the visitor on a different port, such as `6000`, put that port in the panel's **Tunnel port** field and press **Apply port**: the gateway then accepts the loopback origin at that port without changing its own listener, and without cycling the switch. Both ends always agree on `bindPort` and `localPort`. **The separate Tunnel port field arrived in plugin 0.8.13**; 0.8.12 has only the switch, so the port must match the gateway listener.
+> **Which port to use**: by default the visitor's `bindPort` on the phone is the **Mauwork gateway listener port on the computer** (default `3443`), and the computer-side frpc `localPort` uses the same port. If you want the visitor on a different port, such as `6000`, put that port in the panel's **Tunnel port** field and press **Apply port**: the gateway then accepts the loopback origin at that port without changing its own listener, and without cycling the switch. Both ends always agree on `bindPort` and `localPort`. **The separate Tunnel port field arrived in plugin 0.8.13**; 0.8.12 has only the switch, so the port must match the gateway listener.
 >
 > The gateway accepts an **exact** `Host`/`Origin`: by default `127.0.0.1:<listener port>` and `[::1]:<listener port>`, or the tunnel port once one is set. So both ends' `bindPort` and `localPort` must match each other and the panel setting; when they disagree the tunnel may report itself established while the gateway answers 403. This is deliberate: only the one loopback port you declared is accepted, never any port.
 
 ## Prerequisites
 
-- **Mobile Access → Local network** on the computer is managed by DSH Mobile and already configured. The switch is available only for that kind of setup; it cannot be saved when the configuration cannot be read or is unsupported, and the panel then shows "Available only with managed LAN setup."
+- **Mobile Access → Local network** on the computer is managed by Mauwork and already configured. The switch is available only for that kind of setup; it cannot be saved when the configuration cannot be read or is unsupported, and the panel then shows "Available only with managed LAN setup."
 - Your own frps is running and both the phone and the computer can reach its control port.
 - frp 0.52.0 or later with TOML configuration is recommended; legacy INI still runs but is deprecated upstream.
 - Termux (or another environment that can run frpc) is installed on the phone, and local port `3443` is free.
@@ -179,7 +179,7 @@ openssl s_client -connect 127.0.0.1:3443 </dev/null 2>/dev/null | openssl x509 -
 
 ## Residual risks (assess them yourself)
 
-1. **The loopback port is visible to every app on the phone**: once the frpc visitor listens on `127.0.0.1:3443`, any other app on that phone can reach it; Android offers no "only this app may use the loopback port" isolation. Signing in still requires DSH Mobile pairing credentials, but do not treat this as operating-system isolation.
+1. **The loopback port is visible to every app on the phone**: once the frpc visitor listens on `127.0.0.1:3443`, any other app on that phone can reach it; Android offers no "only this app may use the loopback port" isolation. Signing in still requires Mauwork pairing credentials, but do not treat this as operating-system isolation.
 2. **A previously bound port can impersonate the gateway**: if another app on the phone has already taken `127.0.0.1:3443`, it receives the connection first. The app refuses it because the pairing CA fingerprint does not match, but if you clicked through a browser certificate warning, that one-time pairing token can be intercepted. Do not dismiss certificate warnings in the browser, and continue only when you know the port belongs to your own frpc.
 3. **The certificate gains a loopback SAN**: the server certificate gains `127.0.0.1` and `::1` (the LAN address stays). This does not affect pinning the CA per device, and forging a certificate still requires your CA private key; the only cost is two extra names in the certificate, which by itself grants nobody access to your gateway.
 4. **Only names are added**: the switch does not relax the Origin or CSRF checks, the trusted networks, the pairing credentials or any other validation. Requests must still come from an allowed network with an exactly matching Host and Origin, and a valid pairing is still required. It creates no VPN, changes no firewall and publishes no public port.
@@ -196,10 +196,8 @@ openssl s_client -connect 127.0.0.1:3443 </dev/null 2>/dev/null | openssl x509 -
 | The computer is missing from the app's LAN discovery list | This route does not use LAN broadcast discovery. Pair with the link from **Copy loopback pairing link**. The QR code encodes the LAN address only and does not apply here |
 | The phone reports port 3443 is in use | Another program on the phone holds the port. Pick a free port in the panel's **Tunnel port** field and set both frpc ends (`bindPort` / `localPort`) to the same value; releasing the original port is not required. |
 
-## Relation to other channels
+## Relation to the account-directory relay
 
-- **Attach to an existing frps** ([guide](ATTACH_EXISTING_FRPS.en.md)) has the plugin manage the local frpc and publish a public HTTPS entry on frps, so the phone connects to a public address. This page is the opposite: you manage frpc yourself, nothing is published publicly, and the phone connects to its own loopback address.
-- **iroh** is a channel managed by the plugin and needs no public server; stcp needs your frps but leaves the channel under your control.
-- **Own reverse proxy / managed Caddy** require an existing public HTTPS entry and combine differently.
+- **Account-directory relay** has the plugin register the computer with the account, start the bundled `frpc`, and publish a public HTTPS address on your own relay, so the phone selects the computer in the app. This page is the opposite: you manage frpc yourself, nothing is published publicly, and the phone connects to its own loopback address.
 
 For frp configuration syntax, follow the official documentation: [stcp example](https://gofrp.org/en/docs/examples/stcp/).

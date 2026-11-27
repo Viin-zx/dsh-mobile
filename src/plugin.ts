@@ -1,5 +1,4 @@
 import type { Context } from '@deepseek-ai/cordis'
-import { renderIrohPairingQr } from './iroh-pairing.js'
 import { assertManagedParents } from './managed-files.js'
 import { boundContextSummary, createUserMessage } from '@deepseek-ai/dsh-llm/message'
 declare module '@deepseek-ai/dsh-llm' {
@@ -15,17 +14,19 @@ declare module '@deepseek-ai/dsh-llm' {
 // `ctx.commands` and its handler types resolve without a runtime dependency.
 import type {} from '@deepseek-ai/dsh-commands'
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
-import type { IncomingMessage } from 'node:http'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createRequire } from 'node:module'
 import { X509Certificate } from 'node:crypto'
 import { copyFile, lstat, readFile, rm } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseControlFile, parseGatewayConfig, type PluginConfig, type ResolvedGatewayConfig } from './config.js'
-import { collectConnectionDiagnostics, hasCompetingRemoteChannelBoot } from './diagnostics.js'
-import { MacFileAccessProbe, openMacFullDiskAccessSettings } from './macos-file-access.js'
+import { relayOrigin } from './directory/origins.js'
+import { startDirectoryRuntime, type DirectoryRuntime } from './directory/runtime.js'
+import { resolveFrpcBinary } from './relay/frpc-binary.js'
+import { DSH_MOBILE_VERSION } from './version.js'
+import { collectConnectionDiagnostics, hasCompetingRemoteChannelBoot, type ConnectionDiagnostics } from './diagnostics.js'
 import { buildMobileGuide, type MobileGuideState } from './mobile-guide.js'
-import { createVpsUninstallScript, deployVps, fetchVpsHostKeys, parseVpsDeploymentInput, uninstallVps } from './vps-deploy.js'
 import { TaskEventHub, watchTaskCompletions } from './task-events.js'
 import {
   FollowingMobileAccessRuntime,
@@ -35,9 +36,9 @@ import {
   type MobileAccessRuntime,
 } from './control.js'
 import { rebindManagedLan, ManagedLanConfigurationError } from './lan-rebind.js'
-import { MobileAccessGateway, ClientModuleConflictError } from './gateway.js'
+import { MobileAccessGateway, ClientModuleConflictError, type DirectoryPairingHandlers } from './gateway.js'
 import { ClientModulePreferenceStore } from './client-module-preferences.js'
-import { createMobileAccessService, MobileExtensionError, type MobileAccessService } from './extensions.js'
+import { createMobileAccessService, type MobileAccessService } from './extensions.js'
 import { listComputerImages, readComputerImage } from './computer-images.js'
 import {
   HttpError,
@@ -47,45 +48,10 @@ import {
   readJsonObject,
   sendFailure,
   sendJson,
+  type RequestTarget,
 } from './http-security.js'
 import { JsonDeviceStore } from './storage.js'
 import { BlockedUpgradePathLog, WebSocketPathStore } from './websocket-paths.js'
-import { FunnelController, funnelExecutable } from './funnel.js'
-import { IrohComponentManager, type IrohComponentStatus } from './iroh-component.js'
-import { IrohController } from './iroh.js'
-import { ensureIrohTls, irohGatewayConfig, irohTlsPaths } from './iroh-tls.js'
-import { CpolarController } from './cpolar.js'
-import { CpolarComponentManager, type CpolarComponentStatus } from './cpolar-component.js'
-import { CloudflaredComponentManager, type CloudflaredComponentStatus } from './cloudflared-component.js'
-import { CloudflaredController } from './cloudflared.js'
-import {
-  CloudflaredTunnelStore,
-  mergeSavedCloudflaredTunnelSettings,
-  type CloudflaredTunnelStatus,
-} from './cloudflared-tunnel.js'
-import { FrpComponentManager, type FrpComponentStatus } from './frp-component.js'
-import {
-  FrpConfigStore,
-  frpProxyName,
-  isFrpSelfSignedIngress,
-  mergeSavedFrpSettings,
-  mergeSavedFrpTarget,
-  resolveFrpPublicPort,
-  resolveFrpEntryProbe,
-  resolveFrpVhostHttpPort,
-  type FrpConfigurationStatus,
-  type FrpSettings,
-} from './frp-config.js'
-import { createFrpAttachTemplate } from './frp-attach.js'
-import { createFrpAttachPlan } from './frp-attach-plan.js'
-import { defaultProbeDiscovery, FrpController } from './frp.js'
-import { ensureFrpIngressCertificate, frpIngressPaths, frpIngressSelfCheck, purgeFrpIngressCertificates, type FrpIngressCertificate } from './frp-ingress.js'
-import { CaddyComponentManager, type CaddyComponentStatus } from './caddy-component.js'
-import { CaddyConfigStore } from './caddy-config.js'
-import { CaddyController } from './caddy.js'
-import { ManagedOriginController, JsonOriginModeStore, createVolatileRemoteControlStore } from './managed-origin.js'
-import { OriginConfigStore, parseOriginSettings, validateOriginListenPort, type OriginConfigurationStatus, type OriginSettings } from './origin-proxy-config.js'
-import { OriginController } from './origin-proxy.js'
 import { PluginReleaseManager, releaseProfileDirectory } from './release-update.js'
 import { installMobileFileLogger } from './file-logger.js'
 import { createPushHost } from './mobile-push/host.js'
@@ -98,17 +64,7 @@ import { MobilePushService } from './mobile-push/service.js'
 import type { ContextLike, PushConfig } from './mobile-push/contracts.js'
 import { loadOrCreateInstallationId } from './installation-id.js'
 import { withInstallationIdentity } from './gateway-identity.js'
-import {
-  configuredRemoteProvider,
-  JsonRemoteProviderStore,
-  prepareDisabledRemoteProviders,
-  RemoteProviderCoordinator,
-  REMOTE_PROVIDERS,
-  type RemoteProvider,
-  type RemoteProviderController,
-  type RemoteProviderStatus,
-} from './remote.js'
-import { isLoopbackAddress, parseAuthority, parseCidr, probeTcpReachable } from './network.js'
+import { isLoopbackAddress, parseCidr } from './network.js'
 import {
   availableLanNetworks,
   isNetworkSelectionError,
@@ -235,58 +191,11 @@ function installedDshVersion(): string {
 
 function mapAdminError(error: unknown): HttpError {
   if (error instanceof HttpError) return error
-  if (error instanceof MobileExtensionError) return new HttpError(error.status, error.code)
-  if (error instanceof Error && error.message === 'remote_provider_changed') return new HttpError(409, 'remote_provider_changed')
   const code = (error as NodeJS.ErrnoException).code
-  if (error instanceof Error && error.message.includes('spawn UNKNOWN')) {
-    return new HttpError(409, 'frp_component_launch_failed')
-  }
   if (code === 'EADDRNOTAVAIL') return new HttpError(409, 'network_address_changed')
   if (code === 'EADDRINUSE') return new HttpError(409, 'listen_port_in_use')
   if (error instanceof Error && error.message.startsWith('saved LAN interface ')) {
     return new HttpError(409, 'network_interface_unavailable')
-  }
-  if (error instanceof Error && error.message === 'cpolar_authtoken_invalid') {
-    return new HttpError(400, 'cpolar_authtoken_invalid')
-  }
-  if (error instanceof Error && error.message.startsWith('cpolar_')) {
-    return new HttpError(409, error.message)
-  }
-  // Component download and hash failures carry their own stable code, so the panel can show why an
-  // install failed instead of a generic server error.
-  if (error instanceof Error && error.message.startsWith('cloudflared_')) {
-    return new HttpError(409, error.message)
-  }
-  if (error instanceof Error && [
-    'frp_server_address_invalid',
-    'frp_server_port_invalid',
-    'frp_token_invalid',
-    'frp_public_origin_invalid',
-    'frp_settings_invalid',
-  ].includes(error.message)) return new HttpError(400, error.message)
-  // Attach-mode codes are environment/precondition conflicts by design:
-  // `frp_attach_mode_requires_vhost_port` (the user's frps port is unknown),
-  // `frp_attach_cert_unknown` (the ingress certificate is missing or unusable),
-  // and `frp_entry_tls_invalid` (the requested entry mode cannot be provisioned)
-  // all map to 409 here, while a reachable plaintext vhost keeps the upstream
-  // `frp_vhost_publicly_reachable` / `frp_vhost_probe_failed` codes.
-  if (error instanceof Error && error.message.startsWith('frp_')) {
-    return new HttpError(409, error.message)
-  }
-  // Component download and hash failures carry their own stable code, so the
-  // panel can show why an install failed instead of a generic server error.
-  if (error instanceof Error && error.message.startsWith('iroh_')) {
-    return new HttpError(409, error.message)
-  }
-  if (error instanceof Error && [
-    'origin_settings_invalid', 'origin_public_origin_invalid', 'origin_listen_host_invalid',
-    'origin_listen_port_invalid', 'origin_listen_port_reserved', 'origin_allowed_cidrs_invalid',
-  ].includes(error.message)) return new HttpError(400, error.message)
-  if (error instanceof Error && error.message.startsWith('origin_')) {
-    return new HttpError(409, error.message)
-  }
-  if (error instanceof Error && error.message.startsWith('vps_')) {
-    return new HttpError(409, error.message)
   }
   if (error instanceof Error && error.message === 'plugin_update_failed') {
     return new HttpError(500, error.message)
@@ -388,203 +297,6 @@ async function stableInstanceId(loaded: LoadedSetup, template: ResolvedGatewayCo
   if (loaded.kind !== 'managed') return loaded.config.instanceId ?? template.instanceId
   const certificate = new X509Certificate(await readFile(loaded.setup.tls.caCertFile))
   return certificate.fingerprint256.replaceAll(':', '').toLowerCase()
-}
-
-export function remoteGatewayConfig(
-  template: ResolvedGatewayConfig,
-  publicOrigin: string,
-  stateFile: string,
-  instanceId: string,
-  listenPort = 0,
-  legacyInstanceId?: string,
-): ResolvedGatewayConfig {
-  const origin = new URL(publicOrigin)
-  if (origin.protocol !== 'https:' || origin.username !== '' || origin.password !== ''
-    || origin.pathname !== '/' || origin.search !== '' || origin.hash !== '') {
-    throw new Error('remote public origin must be an HTTPS origin')
-  }
-  // The gateway listens on an ephemeral loopback port behind Funnel, while the
-  // public authority is HTTPS on 443. Keep that external port explicit so the
-  // trust policy never substitutes the private listener port into QR URLs.
-  const publicAuthority = origin.port === '' ? `${origin.hostname}:443` : origin.host
-  const { pairingCaFile: _pairingCaFile, ...shared } = template
-  return Object.freeze({
-    ...shared,
-    listenHost: '127.0.0.1',
-    listenPort,
-    authorities: Object.freeze([parseAuthority(publicAuthority)]),
-    allowedCidrs: Object.freeze([parseCidr('127.0.0.0/8')]),
-    stateFile,
-    instanceId,
-    ...(legacyInstanceId === undefined ? {} : { legacyInstanceId }),
-    tls: Object.freeze({ mode: 'disabled' }),
-    publicTls: true,
-    discovery: false,
-  })
-}
-
-/**
- * Gateway config for the self-signed FRP ingress.
- *
- * Unlike {@link remoteGatewayConfig}, the gateway itself is the TLS endpoint:
- * frps only forwards raw TCP, so the listener speaks HTTPS with the leaf that
- * `pairingCaFile` signed, and the pairing CA is deliberately retained so the
- * gateway can serve `GET /mobile-access/ca.cer` for the app to pin. The listener
- * stays on loopback because the public entry is the frps TCP proxy, never a
- * direct bind.
- */
-export function frpIngressGatewayConfig(
-  template: ResolvedGatewayConfig,
-  settings: FrpSettings,
-  stateFile: string,
-  ingress: Pick<FrpIngressCertificate, 'paths' | 'caFingerprint'>,
-  listenPort = 0,
-): ResolvedGatewayConfig {
-  if (!isFrpSelfSignedIngress(settings)) throw new Error('frp_entry_tls_invalid')
-  const publicHost = new URL(settings.publicOrigin).hostname
-  const publicAuthority = `${publicHost}:${String(resolveFrpPublicPort(settings))}`
-  const { pairingCaFile: _templateCaFile, ...shared } = template
-  return Object.freeze({
-    ...shared,
-    listenHost: '127.0.0.1',
-    listenPort,
-    authorities: Object.freeze([parseAuthority(publicAuthority)]),
-    // Only frpc originates the connection, from the same computer.
-    allowedCidrs: Object.freeze([parseCidr('127.0.0.0/8')]),
-    stateFile,
-    // The app validates `instance` against the CA it pins (gateway.ts checks the
-    // same fingerprint), so this channel must use the CA fingerprint, not the
-    // plugin-wide installation id.
-    instanceId: ingress.caFingerprint,
-    pairingCaFile: ingress.paths.caCertFile,
-    tls: Object.freeze({ mode: 'provided', certFile: ingress.paths.certFile, keyFile: ingress.paths.keyFile }),
-    publicTls: true,
-    discovery: false,
-  })
-}
-
-/**
- * CA the FRP start-up self-check must pin, read from the ingress directory.
- *
- * The self-signed entry presents a leaf signed by this CA, which is absent from
- * the system trust store, so the probe must anchor it exactly as the app does
- * when it pins `pairingCaFile`. The public-CA entry answers with a publicly
- * trusted certificate and therefore returns `undefined` (system trust store).
- * An unreadable self-signed CA fails explicitly: falling back to the system
- * trust store would hide a broken pairing identity behind a start timeout.
- */
-export async function readFrpIngressTrustAnchor(settings: FrpSettings, stateFile: string, ownedRoot: string = dirname(stateFile)): Promise<string | undefined> {
-  if (!isFrpSelfSignedIngress(settings)) return undefined
-  try {
-    const file = frpIngressPaths(stateFile).caCertFile
-    await assertManagedParents(ownedRoot, file, 'frp_ingress')
-    const entry = await lstat(file)
-    if (!entry.isFile() || entry.isSymbolicLink()) throw new Error('frp_ingress_file_invalid')
-    return await readFile(file, 'utf8')
-  } catch (error) {
-    throw new Error('frp_ingress_ca_invalid', { cause: error })
-  }
-}
-
-/** Reuse remote HTTPS policy while binding a separately validated private HTTP origin. */
-export function originGatewayConfig(
-  template: ResolvedGatewayConfig,
-  settings: OriginSettings,
-  stateFile: string,
-  instanceId: string,
-  listenPort = settings.listenPort,
-  legacyInstanceId?: string,
-): ResolvedGatewayConfig {
-  const validated = parseOriginSettings(settings)
-  // Port zero is available only to in-process tests, never to saved settings.
-  if (listenPort !== 0) validateOriginListenPort(listenPort)
-  return Object.freeze({
-    ...remoteGatewayConfig(template, validated.publicOrigin, stateFile, instanceId, listenPort, legacyInstanceId),
-    listenHost: validated.listenHost,
-    allowedCidrs: Object.freeze(validated.allowedCidrs.map(parseCidr)),
-  })
-}
-
-function remoteControlPayload(
-  provider: RemoteProvider,
-  status: RemoteProviderStatus,
-  gateway: MobileAccessGateway | undefined,
-  providerStatuses: Readonly<Record<RemoteProvider, RemoteProviderStatus>>,
-  cpolarComponent: CpolarComponentStatus,
-  cloudflaredComponent: CloudflaredComponentStatus,
-  cloudflaredConfiguration: CloudflaredTunnelStatus,
-  frpComponent: FrpComponentStatus,
-  frpConfiguration: FrpConfigurationStatus,
-  originConfiguration: OriginConfigurationStatus,
-  caddyComponentStatus: CaddyComponentStatus,
-  irohComponent: IrohComponentStatus,
-): Record<string, unknown> {
-  return {
-    provider,
-    running: status.enabled,
-    state: status.state,
-    ...(status.origin === undefined ? {} : { origin: status.origin }),
-    ...(status.backendOrigin === undefined ? {} : { backendOrigin: status.backendOrigin }),
-    ...(status.loginUrl === undefined ? {} : { loginUrl: status.loginUrl }),
-    ...(status.setupUrl === undefined ? {} : { setupUrl: status.setupUrl }),
-    ...(status.errorCode === undefined ? {} : { errorCode: status.errorCode }),
-    ...(gateway === undefined ? {} : { extensions: gateway.extensionStatus() }),
-    providers: {
-      tailscale: { bundled: true, running: providerStatuses.tailscale.enabled, state: providerStatuses.tailscale.state },
-      cpolar: {
-        bundled: false,
-        running: providerStatuses.cpolar.enabled,
-        state: providerStatuses.cpolar.state,
-        component: cpolarComponent,
-      },
-      cloudflared: {
-        bundled: false,
-        running: providerStatuses.cloudflared.enabled,
-        state: providerStatuses.cloudflared.state,
-        component: cloudflaredComponent,
-        configuration: cloudflaredConfiguration,
-      },
-      frp: {
-        bundled: false,
-        running: providerStatuses.frp.enabled,
-        state: providerStatuses.frp.state,
-        component: frpComponent,
-        configuration: frpConfiguration,
-      },
-      origin: {
-        bundled: true,
-        running: providerStatuses.origin.enabled,
-        state: providerStatuses.origin.state,
-        configuration: originConfiguration,
-        component: caddyComponentStatus,
-      },
-      iroh: {
-        bundled: false,
-        running: providerStatuses.iroh.enabled,
-        state: providerStatuses.iroh.state,
-        component: irohComponent,
-      },
-    },
-  }
-}
-
-/**
- * Candidate directories for an installed `dsh-mobile-iroh` companion package.
- *
- * A verified companion copy is reused without downloading during the
- * transition away from the experimental companion repository. An explicit
- * absolute override wins for tests and unusual layouts, otherwise the
- * sibling of this package covers the hoisted npm layout while realpath
- * (applied at verification) follows pnpm links.
- */
-export function locateIrohCompanionRoots(importMetaUrl: string, environment: NodeJS.ProcessEnv = process.env): readonly string[] {
-  const override = environment.DSH_MOBILE_IROH_COMPANION?.trim()
-  if (override !== undefined && override !== '') {
-    if (!isAbsolute(override)) throw new Error('DSH_MOBILE_IROH_COMPANION must be an absolute path')
-    return Object.freeze([resolve(override)])
-  }
-  const ownPackageRoot = dirname(dirname(fileURLToPath(importMetaUrl)))
-  return Object.freeze([join(dirname(ownPackageRoot), 'dsh-mobile-iroh')])
 }
 
 /** Mount the resident control route and its optional authenticated LAN gateway. */
@@ -831,7 +543,6 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
     })()
     return generation.closePromise
   }
-  const remoteDirectory = join(stateDirectory, 'remote')
   const configuredDshHome = process.env.DSH_HOME?.trim()
   const dshHome = configuredDshHome === undefined || configuredDshHome === ''
     ? dirname(stateDirectory)
@@ -839,45 +550,12 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
   const releaseManager = new PluginReleaseManager({
     profileDirectory: releaseProfileDirectory(ctx, dshHome, process.argv.slice(2)),
   })
-  const remoteProviderStore = new JsonRemoteProviderStore(
-    join(remoteDirectory, 'provider.json'),
-    configuredRemoteProvider(process.env),
-  )
-  const initialRemoteProvider = (await remoteProviderStore.load()).provider
-  const cpolarComponent = new CpolarComponentManager({ stateDirectory })
-  await cpolarComponent.initialize()
-  const cloudflaredComponent = new CloudflaredComponentManager({ stateDirectory })
-  await cloudflaredComponent.initialize()
-  const frpComponent = new FrpComponentManager({ stateDirectory })
-  const macFileAccess = new MacFileAccessProbe()
-  await frpComponent.initialize()
-  // The iroh sidecar is distributed by this plugin from a pinned release; a
-  // verified companion copy is still reused without downloading while the
-  // experimental companion repository exists.
-  const irohComponent = new IrohComponentManager({
-    stateDirectory,
-    locateCompanionRoots: () => locateIrohCompanionRoots(import.meta.url),
-  })
-  await irohComponent.initialize()
-  // FRP registration and unpinned public pairing share the persisted installation
+  // Registration and unpinned public pairing share the persisted installation
   // identity; CA-backed entries keep their certificate fingerprint.
-  const frpIdentity = await loadOrCreateInstallationId(join(stateDirectory, 'installation-id'))
+  const installationIdentity = await loadOrCreateInstallationId(join(stateDirectory, 'installation-id'))
   // All entries share this authenticated grouping hint independently of their
   // existing CA/operator/credential instance identities.
-  const template = Object.freeze({ ...baseTemplate, installationId: frpIdentity })
-  // Public entries serve no pairing CA, so their new pairings can use this
-  // installation's random identity while legacy credentials retain their ID.
-  const remoteInstanceId = loaded.kind === 'managed' ? frpIdentity : loaded.config.instanceId ?? frpIdentity
-  const frpConfig = new FrpConfigStore(join(remoteDirectory, 'frp', 'config'), frpProxyName(frpIdentity), stateDirectory)
-  await frpConfig.initialize()
-  const originConfig = new OriginConfigStore(join(remoteDirectory, 'origin', 'config'), stateDirectory)
-  await originConfig.initialize()
-  const caddyComponent = new CaddyComponentManager({ stateDirectory })
-  await caddyComponent.initialize()
-  const caddyConfig = new CaddyConfigStore(stateDirectory)
-  await caddyConfig.initialize()
-  const cloudflaredTunnel = new CloudflaredTunnelStore(join(remoteDirectory, 'cloudflared'), stateDirectory)
-  await cloudflaredTunnel.initialize()
+  const template = Object.freeze({ ...baseTemplate, installationId: installationIdentity })
   const unregisterBuiltin = mobileAccess.registerExtension({
     schemaVersion: 1,
     id: 'computer-images',
@@ -900,14 +578,15 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
       },
     ],
   })
-  // One upgrade-path policy shared by the LAN gateway and every remote
-  // gateway: admin approvals apply immediately, no restart required.
+  // One upgrade-path policy for the LAN gateway and the account directory relay:
+  // admin approvals apply immediately, no restart required.
   const webSocketPaths = new WebSocketPathStore(join(stateDirectory, 'websocket-paths.json'))
   await webSocketPaths.load()
   const blockedUpgradePaths = new BlockedUpgradePathLog()
   const clientModulePreferences = new ClientModulePreferenceStore(join(stateDirectory, 'client-modules.json'), template.excludedClientModules)
   await clientModulePreferences.initialize()
   let lanGateway: MobileAccessGateway | undefined
+  let directoryRuntime: DirectoryRuntime | undefined
   let preparedLanSetup: ManagedLanSetupResult | undefined
   let trustedNetworksRestartRequired = false
   let loopbackTunnelRestartRequired = false
@@ -926,7 +605,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
     const resolved = withInstallationIdentity(parseGatewayConfig({
       ...candidateConfig,
       upstreamOrigin: template.upstreamOrigin.origin,
-    }), frpIdentity, candidateConfig.instanceId !== undefined)
+    }), installationIdentity, candidateConfig.instanceId !== undefined)
     const candidate = new MobileAccessGateway(
       resolved,
       new JsonDeviceStore(resolved.stateFile, resolved.maxDevices),
@@ -941,8 +620,13 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
       entry => { logger.info('upstream auth %s', JSON.stringify(entry)) },
       entry => { logger.warn('slow api %s', JSON.stringify(entry)) },
       pushGatewayFacade,
+      () => directoryRuntime?.pairing(),
     )
     await candidate.start()
+    // The directory runtime outlives individual listeners; re-apply the last
+    // accepted relay Origin so a network-driven restart keeps serving it.
+    const storedRelay = relayOrigin(directoryRuntime?.status().publicUrl)
+    if (storedRelay !== undefined) candidate.setRelayOrigin(storedRelay.url)
     lanGateway = candidate
     const removeTaskSink = taskEventHub.add(candidate)
     return {
@@ -1005,250 +689,6 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
     await lanControlStore.save({ version: 1, enabled: false })
   }
   const lanController = new MobileAccessGatewayController(lanControlStore, startRuntime)
-  const remoteDeviceFile = join(remoteDirectory, 'devices.json')
-  const legacyCpolarDeviceFile = join(remoteDirectory, 'cpolar', 'devices.json')
-  if (initialRemoteProvider === 'cpolar') {
-    try {
-      await lstat(remoteDeviceFile)
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      try { await copyFile(legacyCpolarDeviceFile, remoteDeviceFile) } catch (copyError) {
-        if ((copyError as NodeJS.ErrnoException).code !== 'ENOENT') throw copyError
-      }
-    }
-  }
-  const createRemoteGateway = async (publicOrigin: string, listenPort = 0): Promise<MobileAccessGateway> => {
-      const resolved = remoteGatewayConfig(
-        template,
-        publicOrigin,
-        remoteDeviceFile,
-        remoteInstanceId,
-        listenPort,
-        instanceId,
-      )
-      const candidate = new MobileAccessGateway(
-        resolved,
-        new JsonDeviceStore(resolved.stateFile, resolved.maxDevices),
-        mobileAccess,
-        upstreamLoginUrl,
-        webSocketPaths,
-        blockedUpgradePaths,
-        undefined,
-        clientModulePreferences,
-        entry => { logger.warn('auth failure %s', JSON.stringify(entry)) },
-        entry => { logger.warn('http failure %s', JSON.stringify(entry)) },
-        entry => { logger.info('upstream auth %s', JSON.stringify(entry)) },
-        entry => { logger.warn('slow api %s', JSON.stringify(entry)) },
-        pushGatewayFacade,
-      )
-      await candidate.start()
-      return candidate
-  }
-  /**
-   * Gateway factory for the experimental iroh provider.
-   *
-   * The endpoint identity resolves inside the controller start, so TLS is
-   * ensured here per endpoint: a stable CA with a leaf for the exact
-   * identity-derived DNS name. The gateway terminates TLS itself (provided
-   * mode) and retains the pairing CA for the app to pin, exactly like the
-   * self-signed FRP ingress. Device pairings share the remote device file
-   * with the other remote providers.
-   */
-  const createIrohGateway = async (endpointId: string): Promise<MobileAccessGateway> => {
-    const tls = await ensureIrohTls(endpointId, remoteDeviceFile, stateDirectory)
-    const resolved = irohGatewayConfig(template, endpointId, remoteDeviceFile, tls)
-    const candidate = new MobileAccessGateway(
-      resolved,
-      new JsonDeviceStore(resolved.stateFile, resolved.maxDevices),
-      mobileAccess,
-      upstreamLoginUrl,
-      webSocketPaths,
-      blockedUpgradePaths,
-      undefined,
-      clientModulePreferences,
-      entry => { logger.warn('auth failure %s', JSON.stringify(entry)) },
-      entry => { logger.warn('http failure %s', JSON.stringify(entry)) },
-      entry => { logger.info('upstream auth %s', JSON.stringify(entry)) },
-    )
-    try { await candidate.start() } catch (error) {
-      await candidate.close()
-      throw error
-    }
-    return candidate
-  }
-  /**
-   * Gateway factory for the FRP provider.
-   *
-   * The public-CA entry keeps the ordinary Caddy-fronted remote gateway. The
-   * self-signed entry terminates TLS inside the gateway, so it first materializes
-   * a leaf the pairing CA signed for the public IPv4 and then binds the ingress
-   * configuration that keeps that CA pinned.
-   */
-  const createFrpGateway = async (publicOrigin: string, settings: FrpSettings): Promise<MobileAccessGateway> => {
-    if (!isFrpSelfSignedIngress(settings)) return createRemoteGateway(publicOrigin)
-    const ingress = await ensureFrpIngressCertificate(settings, remoteDeviceFile, Date.now(), undefined, stateDirectory)
-    const resolved = frpIngressGatewayConfig(template, settings, remoteDeviceFile, ingress)
-    const candidate = new MobileAccessGateway(
-      resolved,
-      new JsonDeviceStore(resolved.stateFile, resolved.maxDevices),
-      mobileAccess,
-      upstreamLoginUrl,
-      webSocketPaths,
-      blockedUpgradePaths,
-      undefined,
-      clientModulePreferences,
-      entry => { logger.warn('auth failure %s', JSON.stringify(entry)) },
-      entry => { logger.warn('http failure %s', JSON.stringify(entry)) },
-      entry => { logger.info('upstream auth %s', JSON.stringify(entry)) },
-      entry => { logger.warn('slow api %s', JSON.stringify(entry)) },
-      pushGatewayFacade,
-    )
-    try { await candidate.start() } catch (error) {
-      await candidate.close()
-      throw error
-    }
-    return candidate
-  }
-  const createOriginGateway = async (settings: OriginSettings): Promise<MobileAccessGateway> => {
-    const resolved = originGatewayConfig(template, settings, remoteDeviceFile, remoteInstanceId, settings.listenPort, instanceId)
-    const candidate = new MobileAccessGateway(
-      resolved, new JsonDeviceStore(resolved.stateFile, resolved.maxDevices), mobileAccess,
-      upstreamLoginUrl, webSocketPaths, blockedUpgradePaths, undefined, clientModulePreferences,
-      entry => { logger.warn('auth failure %s', JSON.stringify(entry)) },
-      entry => { logger.warn('http failure %s', JSON.stringify(entry)) },
-      entry => { logger.info('upstream auth %s', JSON.stringify(entry)) },
-      entry => { logger.warn('slow api %s', JSON.stringify(entry)) },
-      pushGatewayFacade,
-    )
-    try { await candidate.start() } catch (error) {
-      await candidate.close()
-      throw error
-    }
-    return candidate
-  }
-  const tailscaleStore = new JsonMobileAccessControlStore(join(remoteDirectory, 'control.json'), false)
-  const cpolarStore = new JsonMobileAccessControlStore(join(remoteDirectory, 'cpolar', 'control.json'), false)
-  const cloudflaredStore = new JsonMobileAccessControlStore(join(remoteDirectory, 'cloudflared', 'control.json'), false)
-  const frpStore = new JsonMobileAccessControlStore(join(remoteDirectory, 'frp', 'control.json'), false)
-  const originStore = new JsonMobileAccessControlStore(join(remoteDirectory, 'origin', 'control.json'), false)
-  const irohStore = new JsonMobileAccessControlStore(join(remoteDirectory, 'iroh', 'control.json'), false)
-  const caddyController = new CaddyController({
-    store: createVolatileRemoteControlStore(),
-    component: caddyComponent,
-    config: caddyConfig,
-    instanceId: remoteInstanceId,
-    createGateway: settings => createRemoteGateway(settings.publicOrigin),
-  })
-  const originController = new ManagedOriginController({
-    store: originStore,
-    modeStore: new JsonOriginModeStore(join(remoteDirectory, 'origin', 'upstream.json')),
-    external: new OriginController({ store: createVolatileRemoteControlStore(), config: originConfig, createGateway: createOriginGateway }),
-    managed: caddyController,
-  })
-  const irohController = new IrohController({
-    store: irohStore,
-    component: irohComponent,
-    dataDirectory: join(remoteDirectory, 'iroh', 'sidecar'),
-    createGateway: endpointId => createIrohGateway(endpointId),
-    onFailure: ({ errorCode, diagnostic }) => {
-      logger.warn('iroh startup failed: %s%s', errorCode, diagnostic === undefined ? '' : `; ${diagnostic}`)
-    },
-    /**
-     * Read the pairing CA the live gateway advertises. The fingerprint must
-     * match the gateway instance id, otherwise a rotated CA would mint QR
-     * codes no phone can pin.
-     */
-    resolvePairingCa: async () => {
-      const gateway = irohController.gateway()
-      if (gateway === undefined) throw new Error('iroh_not_ready')
-      const paths = irohTlsPaths(remoteDeviceFile, stateDirectory)
-      let pem: string
-      try { pem = await readFile(paths.caCertFile, 'utf8') } catch (error) {
-        throw new Error('iroh_pairing_failed', { cause: error })
-      }
-      const ca = new X509Certificate(pem)
-      const fingerprint = ca.fingerprint256.replaceAll(':', '').toLowerCase()
-      if (!ca.ca || fingerprint !== gateway.config.instanceId) throw new Error('iroh_pairing_failed')
-      return { der: ca.raw, fingerprint }
-    },
-  })
-  const remoteControllers: Record<RemoteProvider, RemoteProviderController> = {
-    tailscale: new FunnelController({
-      store: tailscaleStore,
-      executable: funnelExecutable(import.meta.url),
-      stateDirectory: join(remoteDirectory, 'tailscale'),
-      ownedRoot: stateDirectory,
-      hostname: `dsh-${instanceId.slice(0, 12)}`,
-      createGateway: createRemoteGateway,
-    }),
-    cpolar: new CpolarController({
-      store: cpolarStore,
-      executable: cpolarComponent.executable,
-      configFile: cpolarComponent.configFile,
-      // Read from the loader config rather than a packaged setup file: a reserved
-      // subdomain is a user preference, and the setup file only carries managed
-      // gateway settings.
-      ...(config.cpolarSubdomain === undefined ? {} : { subdomain: config.cpolarSubdomain }),
-      ...(config.cpolarRegion === undefined ? {} : { region: config.cpolarRegion }),
-      createGateway: createRemoteGateway,
-    }),
-    cloudflared: new CloudflaredController({
-      store: cloudflaredStore,
-      executable: cloudflaredComponent.executable,
-      tunnel: cloudflaredTunnel,
-      createGateway: createRemoteGateway,
-    }),
-    frp: new FrpController({
-      store: frpStore,
-      executable: frpComponent.executable,
-      config: frpConfig,
-      instanceId: remoteInstanceId,
-      createGateway: createFrpGateway,
-      /**
-       * Hand the start-up self-check the CA the app itself pins.
-       *
-       * Only this module knows where the ingress material lives, so the anchor is
-       * read here from the ingress directory instead of being guessed downstream.
-       */
-      resolveDiscoveryTrustAnchor: settings => readFrpIngressTrustAnchor(settings, remoteDeviceFile, stateDirectory),
-      maintainIngressCertificate: async (settings, gateway) => {
-        await ensureFrpIngressCertificate(settings, remoteDeviceFile, Date.now(), gateway.config.instanceId, stateDirectory)
-        await gateway.refreshProvidedTls()
-      },
-    }),
-    origin: originController,
-    iroh: irohController,
-  }
-  const remoteProviders = new RemoteProviderCoordinator(initialRemoteProvider, remoteControllers, remoteProviderStore)
-  const remoteController = () => remoteProviders.controller()
-  // Remote gateways rotate inside their controllers; forward through the
-  // current instance so stale gateways never receive events.
-  for (const provider of REMOTE_PROVIDERS) {
-    const controller = remoteControllers[provider]
-    taskEventHub.add({ broadcastTaskEvent: event => { controller.gateway()?.broadcastTaskEvent(event) } })
-  }
-  const remotePayload = (): Record<string, unknown> => ({ ...remoteControlPayload(
-    remoteProviders.selected,
-    remoteController().status(),
-    remoteController().gateway(),
-    {
-      tailscale: remoteControllers.tailscale.status(),
-      cpolar: remoteControllers.cpolar.status(),
-      cloudflared: remoteControllers.cloudflared.status(),
-      frp: remoteControllers.frp.status(),
-      origin: remoteControllers.origin.status(),
-      iroh: remoteControllers.iroh.status(),
-    },
-    cpolarComponent.status(),
-    cloudflaredComponent.status(),
-    cloudflaredTunnel.status(),
-    frpComponent.status(),
-    frpConfig.status(),
-    originConfig.status(),
-    caddyComponent.status(),
-    irohComponent.status(),
-  ), originMode: originController.mode(), caddyConfiguration: caddyConfig.status(), caddyState: caddyController.status(),
-  ...(macFileAccess.applicable ? { macosHost: true, macFileAccess: macFileAccess.status() } : {}) })
   const lanPayload = (): Record<string, unknown> => ({
     ...(loaded.kind === 'unconfigured' ? {
       configured: preparedLanSetup !== undefined,
@@ -1259,7 +699,6 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
     ...(lanRebindRecoveryRequired ? { recoveryRequired: true } : {}),
     origin: lanGateway?.address().origin,
     ...(preparedLanSetup === undefined ? {} : { pendingOrigin: preparedLanSetup.origin }),
-    ...(lanGateway === undefined ? {} : { extensions: lanGateway.extensionStatus() }),
   })
   const lanSetupPayload = async (): Promise<Record<string, unknown>> => {
     if (loaded.kind !== 'unconfigured' || preparedLanSetup !== undefined) return lanPayload()
@@ -1305,7 +744,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
       restartRequired: loopbackTunnelRestartRequired,
     }
   }
-  const diagnosticsPayload = async (request: IncomingMessage): Promise<Record<string, unknown>> => {
+  const diagnosticsPayload = async (request: IncomingMessage): Promise<ConnectionDiagnostics> => {
     const connection = (ctx as Context & { readonly connection?: BrowserAuthenticatedConnection }).connection
     const admission = connection?.admit?.(request)
     if (admission !== undefined && 'rejection' in admission) throw new HttpError(admission.rejection, 'authentication_failed')
@@ -1326,30 +765,6 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
       try { interfaceName = selectLanNetwork(undefined, loaded.setup.networkInterface).name }
       catch { networkError = 'network_interface_unavailable' }
     }
-    const remote = remoteController().status()
-    const frpOrigin = remote.origin
-    const frpSettings = remoteProviders.selected === 'frp' ? frpConfig.settings() : undefined
-    const frpGateway = remoteControllers.frp.gateway()
-    const pinnedFrpProbe = frpSettings !== undefined && isFrpSelfSignedIngress(frpSettings)
-      && frpGateway !== undefined && frpOrigin !== undefined
-      ? async (): Promise<{ state: 'ready' | 'unreachable'; latencyMs?: number }> => {
-          try {
-            const trustAnchorPem = await readFrpIngressTrustAnchor(frpSettings, remoteDeviceFile, stateDirectory)
-            if (trustAnchorPem === undefined) return { state: 'unreachable' }
-            const started = performance.now()
-            const reachable = await defaultProbeDiscovery(
-              { origin: frpOrigin, trustAnchorPem },
-              frpGateway.config.instanceId,
-              AbortSignal.timeout(5_500),
-            )
-            return reachable
-              ? { state: 'ready', latencyMs: Math.max(0, Math.round(performance.now() - started)) }
-              : { state: 'unreachable' }
-          } catch {
-            return { state: 'unreachable' }
-          }
-        }
-      : undefined
     return collectConnectionDiagnostics({
       dshVersion,
       competingRemoteChannelBoot: hasCompetingRemoteChannelBoot(indexInjections),
@@ -1362,14 +777,80 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
         ...(interfaceName === undefined ? {} : { interfaceName }),
         ...(networkError === undefined ? {} : { networkError }),
       },
-      remote: {
-        provider: remoteProviders.selected,
-        running: remote.enabled,
-        state: remote.state,
-        ...(remote.origin === undefined ? {} : { origin: remote.origin }),
-        ...(remote.errorCode === undefined ? {} : { errorCode: remote.errorCode }),
-      },
-    }, pinnedFrpProbe === undefined ? {} : { remote: pinnedFrpProbe }) as unknown as Record<string, unknown>
+    })
+  }
+
+  const directoryAdminUnavailable = (): never => { throw new HttpError(409, 'directory_unavailable') }
+  /**
+   * Serve the 「手机连接」 management routes from the same loopback admin surface.
+   *
+   * @param request - already admitted as a desktop or authenticated admin request.
+   * @param response - response owned by the admin route.
+   * @param target - requested path, without query.
+   */
+  const handleDirectoryAdmin = async (
+    request: IncomingMessage,
+    response: ServerResponse,
+    target: RequestTarget,
+  ): Promise<void> => {
+    const runtime = directoryRuntime ?? directoryAdminUnavailable()
+    const suffix = target.decodedPathname.slice(`${LOCAL_ADMIN_PREFIX}/directory`.length)
+    if (suffix === '/status') {
+      if (request.method !== 'GET') throw new HttpError(405, 'method_not_allowed')
+      sendJson(response, 200, {
+        available: true,
+        requireApproval: runtime.requireApproval,
+        status: runtime.status(),
+        approvals: runtime.approvals(),
+      }, false)
+      return
+    }
+    if (suffix === '/approvals') {
+      if (request.method !== 'GET') throw new HttpError(405, 'method_not_allowed')
+      sendJson(response, 200, { approvals: runtime.approvals() }, false)
+      return
+    }
+    if (suffix.startsWith('/approvals/')) {
+      if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed')
+      const approvalId = suffix.slice('/approvals/'.length)
+      if (approvalId === '' || approvalId.includes('/')) throw new HttpError(404, 'not_found')
+      const body = await readJsonObject(request, 1024)
+      if (Object.keys(body).length !== 1 || typeof body.allow !== 'boolean') throw new HttpError(400, 'bad_request')
+      const result = await runtime.decide(approvalId, body.allow)
+      if (result === 'missing') throw new HttpError(404, 'not_found')
+      sendJson(response, 200, { result }, false)
+      return
+    }
+    if (suffix === '/rename') {
+      if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed')
+      const body = await readJsonObject(request, 1024)
+      if (Object.keys(body).length !== 1 || typeof body.name !== 'string') throw new HttpError(400, 'bad_request')
+      try {
+        await runtime.rename(body.name)
+      } catch (error) {
+        if (error instanceof TypeError) throw new HttpError(400, 'bad_request')
+        throw error
+      }
+      sendJson(response, 200, { name: runtime.status().deviceName }, false)
+      return
+    }
+    if (suffix === '/re-add') {
+      if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed')
+      const body = await readJsonObject(request, 1024)
+      if (Object.keys(body).length !== 0) throw new HttpError(400, 'bad_request')
+      await runtime.reAdd()
+      sendJson(response, 200, { readded: true }, false)
+      return
+    }
+    if (suffix === '/leave-account') {
+      if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed')
+      const body = await readJsonObject(request, 1024)
+      if (Object.keys(body).length !== 1 || body.confirm !== true) throw new HttpError(400, 'bad_request')
+      await runtime.leaveAccount()
+      sendJson(response, 200, { left: true }, false)
+      return
+    }
+    throw new HttpError(404, 'not_found')
   }
 
   const legacyAdminAdmission = typeof connection?.requestRejection === 'function'
@@ -1403,6 +884,11 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
           sendJson(response, 200, { reset: true }, false)
           return
         }
+        if (target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/directory`
+          || target.decodedPathname.startsWith(`${LOCAL_ADMIN_PREFIX}/directory/`)) {
+          await handleDirectoryAdmin(request, response, target)
+          return
+        }
         const lanControl = target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/control`
           || target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/lan/control`
         if (request.method === 'GET' && lanControl) {
@@ -1414,7 +900,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
           return
         }
         if (target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/client-modules`) {
-          const gateway = lanGateway ?? remoteController().gateway()
+          const gateway = lanGateway
           if (gateway === undefined) throw new HttpError(409, 'mobile_access_not_running')
           const operation = new AbortController()
           const abort = (): void => { operation.abort() }
@@ -1501,17 +987,6 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
         }
         if (request.method === 'GET' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/release`) {
           sendJson(response, 200, await releaseManager.status(), false)
-          return
-        }
-        if (request.method === 'GET' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/extensions/hosts`) {
-          sendJson(response, 200, mobileAccess.hostStatus(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/extensions/recover`) {
-          const body = await readJsonObject(request, 4096)
-          if (typeof body.id !== 'string' || body.confirm !== true) throw new HttpError(400, 'bad_request')
-          await mobileAccess.recoverExtension(body.id)
-          sendJson(response, 200, mobileAccess.hostStatus(), false)
           return
         }
         if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/release/update`) {
@@ -1615,311 +1090,6 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
           sendJson(response, 200, payload, false)
           return
         }
-        if (request.method === 'GET' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/control`) {
-          // Re-check while the grant is missing so opening System Settings and
-          // coming back is enough; a granted result is final and skips the I/O.
-          await macFileAccess.refresh()
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/macos-file-access/open-settings`) {
-          // The renderer cannot navigate to x-apple.systempreferences, so the
-          // host opens the pane on the Mac that owns the app.
-          if (!macFileAccess.applicable) throw new HttpError(404, 'not_found')
-          await openMacFullDiskAccessSettings()
-          sendJson(response, 200, { opened: true }, false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/provider`) {
-          const body = await readJsonObject(request, 4096)
-          if (body.provider !== 'tailscale' && body.provider !== 'cpolar' && body.provider !== 'cloudflared'
-            && body.provider !== 'frp' && body.provider !== 'origin' && body.provider !== 'iroh') {
-            throw new HttpError(400, 'bad_request')
-          }
-          await remoteProviders.select(body.provider)
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/origin/configure`) {
-          const body = await readJsonObject(request, 8192)
-          await remoteProviders.mutate(async () => {
-            await originConfig.configure(body)
-            if (remoteControllers.origin.status().enabled) await remoteControllers.origin.reconnect()
-          })
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/origin/purge`) {
-          const body = await readJsonObject(request, 4096)
-          if (body.confirm !== true) throw new HttpError(400, 'bad_request')
-          await remoteProviders.mutate(async () => {
-            await remoteControllers.origin.setEnabled(false)
-            await originConfig.purge()
-          })
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/cpolar/component/install`) {
-          const body = await readJsonObject(request, 4096)
-          if (body.confirm !== true) throw new HttpError(400, 'bad_request')
-          logger.info('cpolar component install started')
-          try {
-            await remoteProviders.mutate(async () => cpolarComponent.install())
-            logger.info('cpolar component install completed')
-          } catch (error) {
-            const cause = error instanceof Error && error.cause instanceof Error ? error.cause : undefined
-            logger.error('cpolar component install failed: %s%s',
-              error instanceof Error ? error.stack ?? error.message : String(error),
-              cause === undefined ? '' : `; cause: ${cause.message}`)
-            throw error
-          }
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/cpolar/configure`) {
-          const body = await readJsonObject(request, 4096)
-          await remoteProviders.mutate(async () => cpolarComponent.configure(body.authtoken))
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/cpolar/component/purge`) {
-          const body = await readJsonObject(request, 4096)
-          if (body.confirm !== true) throw new HttpError(400, 'bad_request')
-          await remoteProviders.mutate(async () => {
-            await remoteControllers.cpolar.setEnabled(false)
-            await cpolarComponent.purge()
-          })
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/cloudflared/component/install`) {
-          const body = await readJsonObject(request, 4096)
-          if (body.confirm !== true) throw new HttpError(400, 'bad_request')
-          logger.info('cloudflared component install started')
-          try {
-            await remoteProviders.mutate(async () => cloudflaredComponent.install())
-            logger.info('cloudflared component install completed')
-          } catch (error) {
-            logger.error('cloudflared component install failed: %s', error instanceof Error ? error.stack ?? error.message : String(error))
-            throw error
-          }
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/cloudflared/component/purge`) {
-          const body = await readJsonObject(request, 4096)
-          if (body.confirm !== true) throw new HttpError(400, 'bad_request')
-          await remoteProviders.mutate(async () => {
-            await remoteControllers.cloudflared.setEnabled(false)
-            await cloudflaredComponent.purge()
-          })
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/caddy/component/install`) {
-          const body = await readJsonObject(request, 4096)
-          if (body.confirm !== true) throw new HttpError(400, 'bad_request')
-          logger.info('caddy component install started')
-          try {
-            await remoteProviders.mutate(async () => caddyComponent.install())
-            logger.info('caddy component install completed')
-          } catch (error) {
-            logger.error('caddy component install failed: %s', error instanceof Error ? error.stack ?? error.message : String(error))
-            throw error
-          }
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/caddy/settings`) {
-          const body = await readJsonObject(request, 8192)
-          if (body.connect !== undefined && typeof body.connect !== 'boolean') throw new HttpError(400, 'bad_request')
-          const configure = async (): Promise<void> => {
-            if (body.connect === true && !caddyComponent.status().installed) throw new HttpError(409, 'caddy_component_unavailable')
-            await caddyConfig.configure(body.settings, { secretId: body.secretId ?? '', secretKey: body.secretKey ?? '' })
-            if (body.connect === true) {
-              await originController.setEnabled(false)
-              await originController.selectMode('managed')
-              await originController.reconnect()
-            } else if (originController.mode() === 'managed' && originController.status().enabled) await originController.reconnect()
-          }
-          if (body.connect === true) await remoteProviders.mutateSelected('origin', configure)
-          else await remoteProviders.mutate(configure)
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/origin/mode`) {
-          const body = await readJsonObject(request, 4096)
-          if (body.mode !== 'external' && body.mode !== 'managed') throw new HttpError(400, 'bad_request')
-          const mode = body.mode
-          if (mode === 'managed' && !caddyComponent.status().installed) throw new HttpError(409, 'caddy_component_unavailable')
-          await remoteProviders.mutate(async () => { await originController.selectMode(mode) })
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/caddy/component/purge`) {
-          const body = await readJsonObject(request, 4096)
-          if (body.confirm !== true) throw new HttpError(400, 'bad_request')
-          await remoteProviders.mutate(async () => {
-            if (originController.mode() === 'managed') {
-              await originController.setEnabled(false)
-              await originController.selectMode('external')
-            }
-            await caddyComponent.purge()
-            await caddyConfig.purge()
-          })
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/cloudflared/tunnel`) {
-          const body = await readJsonObject(request, 8192)
-          if (body.connect !== undefined && typeof body.connect !== 'boolean') throw new HttpError(400, 'bad_request')
-          const configure = async (): Promise<void> => {
-            await cloudflaredTunnel.configure(mergeSavedCloudflaredTunnelSettings(body, cloudflaredTunnel.settings()))
-            if (body.connect === true && !remoteControllers.cloudflared.status().enabled) {
-              await remoteControllers.cloudflared.setEnabled(true)
-            } else if (remoteControllers.cloudflared.status().enabled) {
-              await remoteControllers.cloudflared.reconnect()
-            }
-          }
-          if (body.connect === true) await remoteProviders.mutateSelected('cloudflared', configure)
-          else await remoteProviders.mutate(configure)
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/cloudflared/tunnel/purge`) {
-          const body = await readJsonObject(request, 4096)
-          if (body.confirm !== true) throw new HttpError(400, 'bad_request')
-          await remoteProviders.mutate(async () => {
-            await remoteControllers.cloudflared.setEnabled(false)
-            await cloudflaredTunnel.purge()
-          })
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/frp/component/install`) {
-          const body = await readJsonObject(request, 4096)
-          if (body.confirm !== true) throw new HttpError(400, 'bad_request')
-          logger.info('frpc component install started')
-          try {
-            await remoteProviders.mutate(async () => frpComponent.install())
-            logger.info('frpc component install completed')
-          } catch (error) {
-            logger.error('frpc component install failed: %s', error instanceof Error ? error.stack ?? error.message : String(error))
-            throw error
-          }
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/frp/configure`) {
-          const body = await readJsonObject(request, 4096)
-          await remoteProviders.mutate(async () => {
-            const saved = frpConfig.settings()
-            // Only the saved frps endpoint may reuse its write-only token.
-            const reuseToken = body.token === '' && saved !== undefined
-              && body.serverAddress === saved.serverAddress && body.serverPort === saved.serverPort
-            await frpConfig.configure(reuseToken ? { ...body, token: saved.token } : body)
-            if (remoteControllers.frp.status().enabled) await remoteControllers.frp.reconnect()
-          })
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/iroh/component/install`) {
-          const body = await readJsonObject(request, 4096)
-          if (body.confirm !== true) throw new HttpError(400, 'bad_request')
-          logger.info('iroh component install started')
-          try {
-            await remoteProviders.mutate(async () => irohComponent.install())
-            logger.info('iroh component install completed')
-          } catch (error) {
-            logger.error('iroh component install failed: %s', error instanceof Error ? error.stack ?? error.message : String(error))
-            throw error
-          }
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/iroh/component/purge`) {
-          const body = await readJsonObject(request, 4096)
-          if (body.confirm !== true) throw new HttpError(400, 'bad_request')
-          logger.info('iroh component purge started')
-          try {
-            await remoteProviders.mutate(async () => {
-              if (remoteControllers.iroh.status().enabled) throw new HttpError(409, 'iroh_component_running')
-              await remoteControllers.iroh.setEnabled(false)
-              await irohComponent.purge()
-            })
-            logger.info('iroh component purge completed')
-          } catch (error) {
-            logger.error('iroh component purge failed: %s', error instanceof Error ? error.stack ?? error.message : String(error))
-            throw error
-          }
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/iroh/pairing/begin`) {
-          await readJsonObject(request, 4096)
-          logger.info('iroh pairing window requested')
-          // The descriptor carries one-time secrets: log only the outcome,
-          // never the code, token, or encoded payload.
-          const pairing = await remoteProviders.mutateSelected('iroh', async () => irohController.beginPairing())
-            .catch((error: unknown) => {
-              const code = error instanceof Error ? error.message : String(error)
-              logger.error('iroh pairing failed: %s', code)
-              if (error instanceof HttpError) throw error
-              throw new HttpError(409, code === 'iroh_not_ready' ? 'iroh_not_ready' : 'iroh_pairing_failed')
-            })
-          let qrSvg = ''
-          try {
-            qrSvg = await renderIrohPairingQr(pairing.encoded)
-          } catch {
-            // keep qrSvg empty
-          }
-          logger.info('iroh pairing window opened')
-          sendJson(response, 201, { ...pairing.descriptor, qrSvg }, false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/frp/attach-plan`) {
-          const body = await readJsonObject(request, 8192)
-          // Read-only preview: the token stays masked and no configuration is written.
-          const settings = mergeSavedFrpSettings(body, frpConfig.settings())
-          // This route is callable by any same-origin client script. Never return
-          // the saved token, even if a caller asks for an unmasked preview.
-          // The preview must carry the same proxy name the provider writes, so a
-          // copied frpc.toml registers exactly like the managed one.
-          const options = { configFile: frpConfig.runtimeConfigFile, proxyName: frpConfig.proxyName }
-          logger.info('frp attach plan requested mode=%s entryTls=%s vhostHttpPort=%d',
-            settings.mode ?? 'deploy', settings.entryTls ?? 'public-ip-cert', resolveFrpVhostHttpPort(settings))
-          sendJson(response, 200, {
-            ...remotePayload(),
-            frpAttachPlan: createFrpAttachPlan(settings, options),
-            frpAttachTemplate: createFrpAttachTemplate(settings, options),
-          }, false)
-          return
-        }
-        if (request.method === 'GET' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/frp/self-check`) {
-          const settings = frpConfig.settings()
-          if (settings === undefined) throw new HttpError(409, 'frp_config_missing')
-          const check = await frpIngressSelfCheck(settings, remoteDeviceFile, stateDirectory)
-          // TCP reachability is advisory; only authenticated discovery verifies
-          // that the public tunnel reaches this DSH instance.
-          const entry = resolveFrpEntryProbe(settings)
-          const [frpsReachable, entryReachable] = await Promise.all([
-            probeTcpReachable(settings.serverAddress, settings.serverPort),
-            probeTcpReachable(entry.host, entry.port),
-          ])
-          sendJson(response, 200, {
-            ...remotePayload(),
-            frpSelfCheck: {
-              ...check,
-              // Only stable booleans and the CA fingerprint leave this route: no
-              // token, no key material, and no private file paths.
-              frpsReachable,
-              entryReachable,
-              frpc: remoteController().status(),
-              component: frpComponent.status(),
-            },
-          }, false)
-          return
-        }
         if (request.method === 'GET' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/websocket-paths`) {
           sendJson(response, 200, { paths: webSocketPaths.list() }, false)
           return
@@ -1934,129 +1104,6 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
           const paths = await webSocketPaths.replace(body.paths)
           logger.info('websocket upgrade paths updated count=%d paths=%o', paths.length, paths)
           sendJson(response, 200, { paths }, false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/frp/vps/host-keys`) {
-          const body = await readJsonObject(request, 8192)
-          const serverAddress = typeof body.serverAddress === 'string' ? body.serverAddress : ''
-          logger.info('vps host keys requested host=%s sshUser=%s sshPort=%d',
-            serverAddress, String(body.sshUser), Number(body.sshPort))
-          const hostKeys = await fetchVpsHostKeys(serverAddress, {
-            sshUser: body.sshUser,
-            sshPort: body.sshPort,
-            ...(body.sshKeyPath === undefined || body.sshKeyPath === '' ? {} : { sshKeyPath: body.sshKeyPath }),
-          }, {
-            log(event, fields) { logger.info('vps host keys event=%s fields=%o', event, fields) },
-          })
-          for (const key of hostKeys) logger.info('vps host key host=%s type=%s fingerprint=%s', serverAddress, key.keyType, key.fingerprint)
-          sendJson(response, 200, { ...remotePayload(), vpsHostKeys: hostKeys }, false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/frp/vps/deploy`) {
-          const body = await readJsonObject(request, 8192)
-          if (body.confirm !== true) throw new HttpError(400, 'bad_request')
-          logger.info('vps deploy requested host=%s port=%d sshUser=%s sshPort=%d keyProvided=%s fingerprints=%s',
-            String(body.serverAddress), Number(body.serverPort), String(body.sshUser), Number(body.sshPort), body.sshKeyPath === undefined ? 'false' : 'true',
-            Array.isArray(body.hostFingerprints) ? String(body.hostFingerprints.length) : 'none')
-          const deployment = await remoteProviders.mutate(async () => {
-            // Blank fields keep their saved values so a saved token can stay empty.
-            const settings = mergeSavedFrpSettings(body, frpConfig.settings())
-            const result = await deployVps(settings, parseVpsDeploymentInput({
-              sshUser: body.sshUser,
-              sshPort: body.sshPort,
-              ...(body.sshKeyPath === undefined ? {} : { sshKeyPath: body.sshKeyPath }),
-              hostFingerprints: body.hostFingerprints,
-            }), {
-              log(event, fields) { logger.info('vps deploy event=%s fields=%o', event, fields) },
-            })
-            await frpConfig.configure(settings)
-            logger.info('vps deploy completed host=%s origin=%s checks=%d', settings.serverAddress, settings.publicOrigin, result.checks.length)
-            return result
-          })
-          sendJson(response, 200, { ...remotePayload(), vpsDeployment: deployment }, false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/frp/vps/uninstall-script`) {
-          const body = await readJsonObject(request, 4096)
-          const savedTarget = mergeSavedFrpTarget(body, frpConfig.settings())
-          const script = createVpsUninstallScript({
-            serverPort: savedTarget.serverPort,
-            ...(body.certName === undefined || body.certName === '' ? {} : { certName: body.certName }),
-          })
-          sendJson(response, 200, { ...remotePayload(), vpsUninstallScript: script }, false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/frp/vps/uninstall`) {
-          const body = await readJsonObject(request, 8192)
-          if (body.confirm !== true) throw new HttpError(400, 'bad_request')
-          logger.info('vps uninstall requested host=%s sshUser=%s sshPort=%d',
-            String(body.serverAddress), String(body.sshUser), Number(body.sshPort))
-          const removal = await remoteProviders.mutate(async () => {
-            const savedTarget = mergeSavedFrpTarget(body, frpConfig.settings())
-            const result = await uninstallVps(savedTarget.serverAddress, {
-              serverPort: savedTarget.serverPort,
-              ...(body.certName === undefined || body.certName === '' ? {} : { certName: body.certName }),
-            }, parseVpsDeploymentInput({
-              sshUser: body.sshUser,
-              sshPort: body.sshPort,
-              ...(body.sshKeyPath === undefined ? {} : { sshKeyPath: body.sshKeyPath }),
-              hostFingerprints: body.hostFingerprints,
-            }), {
-              log(event, fields) { logger.info('vps uninstall event=%s fields=%o', event, fields) },
-            })
-            logger.info('vps uninstall completed host=%s checks=%d', result.serverAddress, result.checks.length)
-            return result
-          })
-          sendJson(response, 200, { ...remotePayload(), vpsUninstall: removal }, false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/frp/component/purge`) {
-          const body = await readJsonObject(request, 4096)
-          if (body.confirm !== true) throw new HttpError(400, 'bad_request')
-          await remoteProviders.mutate(async () => {
-            await remoteControllers.frp.setEnabled(false)
-            await settleCleanupSteps([
-              () => frpComponent.purge().then(() => undefined),
-              () => frpConfig.purge().then(() => undefined),
-              () => purgeFrpIngressCertificates(remoteDeviceFile, stateDirectory),
-            ])
-          })
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/control`) {
-          const body = await readJsonObject(request, 4096)
-          const running = body.running
-          if (typeof running !== 'boolean') throw new HttpError(400, 'bad_request')
-          if (body.provider !== undefined && body.provider !== 'tailscale' && body.provider !== 'cpolar'
-            && body.provider !== 'cloudflared' && body.provider !== 'frp' && body.provider !== 'origin'
-            && body.provider !== 'iroh') throw new HttpError(400, 'bad_request')
-          const control = async (controller: RemoteProviderController): Promise<void> => { await controller.setEnabled(running) }
-          if (body.provider !== undefined) await remoteProviders.mutateSelected(body.provider, control)
-          else await remoteProviders.mutate(control)
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/reconnect`) {
-          await readJsonObject(request, 4096)
-          await remoteProviders.mutate(async controller => controller.reconnect())
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (request.method === 'POST' && target.decodedPathname === `${LOCAL_ADMIN_PREFIX}/remote/reset`) {
-          const body = await readJsonObject(request, 4096)
-          if (body.confirm !== true) throw new HttpError(400, 'bad_request')
-          await remoteProviders.mutate(async controller => {
-            await controller.reset()
-            await rm(remoteDeviceFile, { force: true })
-          })
-          sendJson(response, 200, remotePayload(), false)
-          return
-        }
-        if (target.decodedPathname.startsWith(`${LOCAL_ADMIN_PREFIX}/remote/`)) {
-          const active = remoteController().gateway()
-          if (active === undefined) throw new HttpError(409, 'gateway_stopped')
-          await active.localAdminRoute(`${LOCAL_ADMIN_PREFIX}/remote`, authenticateDesktopAdmin).handler(request, response)
           return
         }
         if (target.decodedPathname.startsWith(`${LOCAL_ADMIN_PREFIX}/lan/`)) {
@@ -2079,14 +1126,6 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
   await ctx.effect(async () => {
     const unregister = ctx.webServer.register(adminRoute)
     const stopAdmin = (): void => { adminClosing = true; unregister() }
-    const drainRemoteWork = async (): Promise<void> => {
-      const draining = remoteProviders.close()
-      caddyController.cancelPendingStart()
-      await settleCleanupSteps([
-        () => caddyComponent.close(),
-        () => draining,
-      ])
-    }
     const disposeMobileCommand = ctx.commands.register({
       name: 'mobile',
       description: '定制手机界面或添加电脑能力',
@@ -2096,17 +1135,10 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
         if (task === '') return { kind: 'error', text: '请带上需求，例如：/mobile 把手机端改成深色主题' }
         // Collect the current customization state so the guide does not
         // overwrite earlier /mobile work blindly.
-        const hostStates = new Map(mobileAccess.hostStatus().hosts.map(host => [host.id, host]))
         const state: MobileGuideState = {
           directory: stateDirectory,
           hasCustomCss: await existsRegularFile(template.customCssFile),
           hasCustomJs: await existsRegularFile(template.customScriptFile),
-          extensions: mobileAccess.manifest().map(entry => {
-            const host = hostStates.get(entry.id)
-            return { id: entry.id, name: entry.name, version: entry.version,
-              ...(host === undefined ? {} : { executionMode: host.mode, executionState: host.state }) }
-          }),
-          failedExtensionCount: mobileAccess.status().failed,
         }
         const guide = buildMobileGuide(state)
         // A plugin-source message renders as a collapsed context-injection row
@@ -2137,21 +1169,7 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
         const generation = activePushRuntimeGeneration
         if (generation !== undefined) await generation.ready
       }
-      await mobileAccess.startLocal(template.extensionsDir, ctx, { hostExecution: template.hostExecution })
       await lanController.initialize()
-      const stores: Record<RemoteProvider, JsonMobileAccessControlStore> = {
-        tailscale: tailscaleStore,
-        cpolar: cpolarStore,
-        cloudflared: cloudflaredStore,
-        frp: frpStore,
-        origin: originStore,
-        iroh: irohStore,
-      }
-      const prepared = await prepareDisabledRemoteProviders(remoteProviders.selected, stores)
-      for (const provider of REMOTE_PROVIDERS) {
-        if (provider === remoteProviders.selected) await remoteControllers[provider].initialize()
-        else await remoteControllers[provider].initialize(prepared.get(provider))
-      }
       // Broadcast discovery degrades silently when its UDP port cannot be bound, which
       // otherwise leaves "the phone cannot find this computer" with no visible cause.
       const lanDiscovery = lanGateway?.discoveryStatus()
@@ -2171,20 +1189,13 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
       try {
         await settleCleanupSteps([
           stopAdmin,
-          drainRemoteWork,
           () => releaseManager.dispose(),
           () => lanConfigurationWork,
           disposeMobileCommand,
           disposeTaskEvents,
-          async () => {
-            const results = await Promise.allSettled(Object.values(remoteControllers).map(controller => controller.close()))
-            const failures = results.filter(result => result.status === 'rejected').map(result => result.reason as unknown)
-            if (failures.length > 0) throw new AggregateError(failures, 'remote provider cleanup failed')
-          },
           () => lanController.close(),
           () => disposePushRuntimeInjection?.(),
           closePushRuntime,
-          () => mobileAccess.stopLocal(),
           unregisterBuiltin,
         ])
       } catch (cleanupError) {
@@ -2195,22 +1206,79 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
     return async () => {
       await settleCleanupSteps([
         stopAdmin,
-        drainRemoteWork,
         () => releaseManager.dispose(),
         () => lanConfigurationWork,
         disposeMobileCommand,
         disposeTaskEvents,
-        async () => {
-          const results = await Promise.allSettled(Object.values(remoteControllers).map(controller => controller.close()))
-          const failures = results.filter(result => result.status === 'rejected').map(result => result.reason as unknown)
-          if (failures.length > 0) throw new AggregateError(failures, 'remote provider cleanup failed')
-        },
         () => lanController.close(),
         () => disposePushRuntimeInjection?.(),
         closePushRuntime,
-        () => mobileAccess.stopLocal(),
         unregisterBuiltin,
       ])
     }
-  }, 'dsh-mobile: independent LAN and selectable remote providers with /mobile command')
+  }, 'dsh-mobile: LAN gateway, account directory relay and /mobile command')
+
+  const directoryConfig = template.directory
+  if (directoryConfig !== undefined) {
+    const frpcBinary = resolveFrpcBinary()
+    if (frpcBinary === undefined) {
+      logger.info('dsh-mobile: no bundled frpc; the account directory will report no relay connection')
+    }
+    const relay = frpcBinary === undefined ? undefined : {
+      frpcBinary,
+      localTarget: () => {
+        const active = lanGateway
+        if (active === undefined) return undefined
+        try {
+          const address = active.address()
+          const loopback = address.host === '0.0.0.0' || address.host === '::'
+          return { host: loopback ? '127.0.0.1' : address.host, port: address.port }
+        } catch {
+          // The gateway may be stopped between control changes; the next
+          // heartbeat-driven update retries once it listens again.
+          return undefined
+        }
+      },
+    }
+    await ctx.effect(async () => {
+      const directory = await startDirectoryRuntime(ctx, {
+        stateFile: template.stateFile,
+        config: directoryConfig,
+        clientVersion: DSH_MOBILE_VERSION,
+        platform: process.platform,
+        logger: {
+          info: message => { logger.info('%s', message) },
+          warn: message => { logger.warn('%s', message) },
+        },
+        gateway: {
+          lanPort: () => {
+            try {
+              return lanGateway?.address().port
+            } catch {
+              // The LAN listener restarts after network changes; the next tick
+              // reports the port once it binds again.
+              return undefined
+            }
+          },
+          certFile: () => {
+            const active = lanGateway
+            if (active === undefined) return undefined
+            return active.config.tls.mode === 'provided' ? active.config.tls.certFile : undefined
+          },
+          issueDevice: async phoneName => {
+            const active = lanGateway
+            if (active === undefined) throw new Error('lan_gateway_unavailable')
+            return active.issueDevice(phoneName)
+          },
+          acceptRelayOrigin: origin => { lanGateway?.setRelayOrigin(origin) },
+        },
+        ...relay === undefined ? {} : { relay },
+      })
+      directoryRuntime = directory
+      return async () => {
+        if (directoryRuntime === directory) directoryRuntime = undefined
+        await directory?.stop()
+      }
+    }, 'dsh-mobile: account directory registration and heartbeats')
+  }
 }

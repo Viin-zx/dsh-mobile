@@ -9,13 +9,8 @@ import {
   combineClientSignalLifetime,
   combineClientSignals,
   CONTROL_STYLES,
-  createFrpServerTemplateForClipboard,
-  createFrpAttachFrpcTomlForClipboard,
-  createFrpAttachTemplateForClipboard,
-  frpAttachFormErrorCode,
   clientReleaseInfo,
   diagnosticEntriesForRender,
-  diagnosticControllerAction,
   diagnosticOverallForChecks,
   diagnosticServerCopy,
   DIAGNOSTIC_REASON_MESSAGES,
@@ -42,7 +37,6 @@ import {
   renderDiagnosticPayloadSafely,
   selectMobileControlLocale,
   setMobileSurfaceOpen,
-  parseMobileRemoteProvider,
   startExtensionChangeStream,
   startLifecycleRefreshScheduler,
   validateDiagnosticChecks,
@@ -923,143 +917,6 @@ describe('mobile native Back before layout navigation', () => {
 })
 
 describe('mobile-control localization', () => {
-  it('uses raw Host controller codes to render specific actions in every locale', async () => {
-    const failures = [
-      { provider: 'tailscale', code: 'funnel_permission_required', key: 'funnelPermission' },
-      // A bound listener without an issued certificate is its own failure: the panel
-      // must not claim readiness, and the action has to name the certificate.
-      { provider: 'tailscale', code: 'funnel_certificate_failed', key: 'funnelCertificate' },
-      { provider: 'frp', code: 'frp_component_missing', key: 'frpMissing' },
-      { provider: 'tailscale', code: 'sidecar_exited', key: 'controlChannelFailed' },
-    ] as const
-    for (const { provider, code, key } of failures) {
-      const snapshot: DiagnosticSnapshot = {
-        dshVersion: '0.1.7-alpha.2',
-        lan: { configured: false, running: false },
-        remote: { provider, running: true, state: 'error', errorCode: code },
-      }
-      const result = await collectConnectionDiagnostics(snapshot, {
-        firewall: async () => ({ state: 'not-applicable' }),
-        remote: async () => ({ state: 'not-applicable' }),
-      })
-      const check = result.checks.find(entry => entry.id === 'remote')
-      expect(check?.reason).toBe('remote-controller-error')
-      expect(check?.facts?.controllerCode).toBe(code)
-      for (const locale of ['en', 'it', 'zh'] as const) {
-        const fallback = DIAGNOSTIC_REASON_MESSAGES[locale]['remote-controller-error'][1]
-        expect(diagnosticControllerAction(check?.facts?.controllerCode, locale, fallback))
-          .toBe((MOBILE_CONTROL_MESSAGES[locale] as Record<string, string>)[key])
-      }
-    }
-  })
-
-  it('keeps generic diagnostic guidance for unknown and status-only controller codes', () => {
-    for (const locale of ['en', 'it', 'zh'] as const) {
-      const fallback = DIAGNOSTIC_REASON_MESSAGES[locale]['remote-controller-error'][1]
-      expect(diagnosticControllerAction('future_provider_error', locale, fallback)).toBe(fallback)
-      expect(diagnosticControllerAction('cpolar_port_unavailable', locale, fallback)).toBe(fallback)
-    }
-  })
-
-  it('distinguishes cpolar extraction stages in all supported locales', () => {
-    const stages = [
-      ['tools', 'cpolarExtractToolsFailed'],
-      ['archive', 'cpolarExtractArchiveFailed'],
-      ['database', 'cpolarExtractDatabaseFailed'],
-      ['cabinet', 'cpolarExtractCabinetFailed'],
-      ['file', 'cpolarExtractFileFailed'],
-    ] as const
-    for (const locale of ['en', 'it', 'zh'] as const) {
-      const catalog = MOBILE_CONTROL_MESSAGES[locale] as Record<string, string>
-      for (const [stage, key] of stages) {
-        expect(catalog[key]).toBeTruthy()
-        expect(diagnosticControllerAction(`cpolar_extract_${stage}_failed`, locale, 'fallback')).toBe(catalog[key])
-      }
-    }
-    expect((MOBILE_CONTROL_MESSAGES.zh as Record<string, string>).cpolarExtractDatabaseFailed).toContain('不要')
-    expect((MOBILE_CONTROL_MESSAGES.en as Record<string, string>).cpolarExtractToolsFailed).toContain('no administrator')
-  })
-
-  it('uses DSH theme layers for remote cards while preserving a scannable QR background', () => {
-    expect(CONTROL_STYLES).toContain('dsh-mobile-control__provider{')
-    expect(CONTROL_STYLES).toContain('background:var(--dsw-alias-bg-layer-2,#fff)')
-    expect(CONTROL_STYLES).toContain('background:var(--dsw-alias-interactive-bg-active')
-    expect(CONTROL_STYLES).toContain('dsh-mobile-control__cpolar-setup')
-    expect(CONTROL_STYLES).toContain('dsh-mobile-control__token')
-    expect(CONTROL_STYLES).toContain('.dsh-mobile-control__provider-choices{display:grid;grid-template-columns:1fr;gap:8px}')
-    expect(CONTROL_STYLES).toContain('dsh-mobile-control__remote-workspace')
-    expect(CONTROL_STYLES).toContain('dsh-mobile-control__http-frame-warning')
-    expect(CONTROL_STYLES).toContain('dsh-mobile-control__stage-value')
-    expect(CONTROL_STYLES).toContain('dsh-mobile-control__state-badge')
-    expect(CONTROL_STYLES).toContain('dsh-mobile-control__lan-setup{')
-    expect(CONTROL_STYLES).toContain('min-height:44px')
-    expect(CONTROL_STYLES).toContain('dsh-mobile-control__actions[hidden],.dsh-mobile-control__manage-row[hidden]{display:none}')
-    expect(CONTROL_STYLES).toContain('dsh-mobile-control__qr img{border-radius:12px;background:#fff')
-  })
-
-  it('keeps the named-tunnel form behind an explicit mode choice and never persists the token in the DOM', () => {
-    const source = readFileSync(new URL('../src/client.ts', import.meta.url), 'utf8')
-    // The mode selector stages a choice; only Save reaches the provider, so clicking
-    // between the two can never silently discard a saved token.
-    expect(source).toContain("cloudflaredModeQuick.addEventListener('click'")
-    expect(source).toContain("cloudflaredModeNamed.addEventListener('click'")
-    expect(source).toContain('const cloudflaredShownMode = cloudflaredModeDraft ?? cloudflaredTunnelMode')
-    // The connector token is a credential: a masked input, posted once, cleared after.
-    expect(source).toContain("cloudflaredToken.type = 'password'")
-    expect(source).toContain('/remote/cloudflared/tunnel')
-    expect(source).toContain('/remote/cloudflared/tunnel/purge')
-    expect(source).toContain('cloudflaredToken.value = \'\'')
-    // Quick tunnels allocate their own address, so the named fields stay hidden.
-    // The form is collapsed by default and, once a named tunnel is configured, it
-    // stays locked until the operator explicitly chooses Edit.
-    expect(source).toContain('cloudflaredTunnel.hidden = true')
-    expect(source).toContain("const locked = named && cloudflaredTunnelConfigured && cloudflaredTunnelMode === 'named' && !cloudflaredConfigEditing")
-    expect(CONTROL_STYLES).toContain('.dsh-mobile-control__tunnel[hidden]{display:none}')
-  })
-
-  it('keeps the provider list single-column with legible copy and non-trivial targets', () => {
-    // Verified against the panel rendered at its real 380 px width. Three providers in a
-    // two-column grid left the last card orphaned in half a row, the description that decides
-    // the choice was the smallest text in the panel, and the two destructive inline actions
-    // were the smallest targets in it.
-    const declaration = (selector: string, property: string): number => {
-      const start = CONTROL_STYLES.indexOf(`${selector}{`)
-      expect(start, `${selector} is missing from CONTROL_STYLES`).toBeGreaterThanOrEqual(0)
-      const block = CONTROL_STYLES.slice(start, CONTROL_STYLES.indexOf('}', start))
-      const match = new RegExp(`${property}:(\\d+)px`).exec(block)
-      expect(match, `${property} is missing from ${selector}`).not.toBeNull()
-      return match === null ? 0 : Number(match[1])
-    }
-
-    // One column, so every provider card spans the panel and a fourth provider cannot orphan a row.
-    expect(CONTROL_STYLES).toContain('.dsh-mobile-control__provider-choices{display:grid;grid-template-columns:1fr;gap:8px}')
-    expect(declaration('.dsh-mobile-control__provider-description', 'font-size')).toBeGreaterThanOrEqual(12)
-    expect(declaration('.dsh-mobile-control__device-revoke', 'min-height')).toBeGreaterThanOrEqual(36)
-    expect(declaration('.dsh-mobile-control__ws-paths-remove', 'min-height')).toBeGreaterThanOrEqual(36)
-    // Two interactive tiers only: 36px inline, 44px primary. Nothing below the type floor either.
-    expect(declaration('.dsh-mobile-control__details>summary', 'min-height')).toBeGreaterThanOrEqual(36)
-    expect(declaration('.dsh-mobile-control__actions button', 'min-height')).toBeGreaterThanOrEqual(44)
-    expect(declaration('.dsh-mobile-control__danger', 'min-height')).toBeGreaterThanOrEqual(44)
-    expect(declaration('.dsh-mobile-control__app-download', 'min-height')).toBeGreaterThanOrEqual(44)
-    expect(CONTROL_STYLES).not.toContain('font-size:10px')
-    // The floor also covers sizes declared through the font shorthand, which is how every chip,
-    // counter and monospace value used to sit at 9-10px.
-    expect(CONTROL_STYLES).not.toContain('font:650 9px')
-    expect(CONTROL_STYLES).not.toContain('font:650 10px')
-    expect(CONTROL_STYLES).not.toContain('font:10px')
-    // Status colours ride the DSH tokens so the panel follows the dark theme, keeping today's
-    // light value only as the fallback.
-    expect(CONTROL_STYLES).toContain('var(--dsw-alias-state-success-tertiary,#e6f7f0)')
-    expect(CONTROL_STYLES).toContain('var(--dsw-alias-state-warn-tertiary,#fff4dc)')
-    expect(CONTROL_STYLES).toContain('var(--dsw-alias-state-error-primary,#dc2626)')
-    expect(CONTROL_STYLES).toContain('var(--dsw-alias-state-business-tertiary,#e8f0ff)')
-    expect(CONTROL_STYLES).toContain('--dsh-diagnostic-ok:var(--dsw-alias-state-success-primary,#087454)')
-    // Text keeps a label token: a state-* colour is a fill (green-500 measured 2.09:1 as copy on
-    // its own tint, and fixed blue measured 2.7:1 on the dark panel).
-    expect(CONTROL_STYLES).toContain('color:var(--dsw-alias-label-primary,#087454)')
-    expect(CONTROL_STYLES).not.toContain('color:#2563eb')
-    expect(CONTROL_STYLES).toContain('color:var(--dsw-alias-label-primary-bluish,#2563eb)')
-  })
 
   it('renders only validated release versions and the official Android download', () => {
     expect(clientReleaseInfo({
@@ -1067,16 +924,14 @@ describe('mobile-control localization', () => {
       latestVersion: '0.4.1',
       androidVersion: '0.4.1',
       androidDownloadUrl: 'https://github.com/saya-ch/dsh-mobile/releases/download/v0.4.1/dsh-mobile-android-v0.4.1.apk',
-
-      androidIrohDownloadUrl: 'https://github.com/saya-ch/dsh-mobile/releases/download/android-v0.4.1/dsh-mobile-android-v0.4.1-iroh.apk',
+      androidCompatBytes: 123,
       releaseNotes: '## notes',
     })).toEqual({
       updateAvailable: true,
       latestVersion: '0.4.1',
       androidVersion: '0.4.1',
       androidDownloadUrl: 'https://github.com/saya-ch/dsh-mobile/releases/download/v0.4.1/dsh-mobile-android-v0.4.1.apk',
-
-      androidIrohDownloadUrl: 'https://github.com/saya-ch/dsh-mobile/releases/download/android-v0.4.1/dsh-mobile-android-v0.4.1-iroh.apk',
+      androidCompatBytes: 123,
       releaseNotes: '## notes',
     })
     expect(clientReleaseInfo({
@@ -1093,15 +948,11 @@ describe('mobile-control localization', () => {
       latestVersion: '0.4.1',
       androidVersion: '0.4.1',
       androidDownloadUrl: 'https://github.com/saya-ch/dsh-mobile/releases/download/v0.4.1/dsh-mobile-android-v0.4.1.apk',
-
-      androidIrohDownloadUrl: 'https://github.com/saya-ch/dsh-mobile/releases/download/android-v0.4.1/dsh-mobile-android-v0.4.1-iroh.apk',
     })).toEqual({
       updateAvailable: true,
       latestVersion: '0.4.1',
       androidVersion: '0.4.1',
       androidDownloadUrl: 'https://github.com/saya-ch/dsh-mobile/releases/download/v0.4.1/dsh-mobile-android-v0.4.1.apk',
-
-      androidIrohDownloadUrl: 'https://github.com/saya-ch/dsh-mobile/releases/download/android-v0.4.1/dsh-mobile-android-v0.4.1-iroh.apk',
     })
     expect(clientReleaseInfo({
       updateAvailable: true,
@@ -1127,7 +978,6 @@ describe('mobile-control localization', () => {
     const androidDownloadUrl = `https://github.com/saya-ch/dsh-mobile/releases/download/${releaseTag}/dsh-mobile-android-v0.6.1.apk`
     expect(clientReleaseInfo({ updateAvailable: true, latestVersion: '0.6.2', androidVersion: '0.6.1', androidDownloadUrl })).toEqual({
       updateAvailable: true, latestVersion: '0.6.2', androidVersion: '0.6.1', androidDownloadUrl,
-      androidIrohDownloadUrl: 'https://github.com/saya-ch/dsh-mobile/releases/download/android-v0.6.1/dsh-mobile-android-v0.6.1-iroh.apk',
     })
   })
 
@@ -1159,108 +1009,19 @@ describe('mobile-control localization', () => {
       requestTimeout: 'Operazione scaduta. Verifica che DSH sia ancora in esecuzione e riprova.',
     })
     expect((MOBILE_CONTROL_MESSAGES.en as Record<string, string>).diagnosticsCopied?.toLowerCase()).toContain('redacted report')
-    expect(MOBILE_CONTROL_MESSAGES.en.cpolarReady).toContain('temporary addresses')
-    expect(MOBILE_CONTROL_MESSAGES.it.cpolarReady).toContain('indirizzi temporanei')
-    expect(MOBILE_CONTROL_MESSAGES.zh.mobileAccess).toBe('移动访问')
-    expect(MOBILE_CONTROL_MESSAGES.zh.cpolarReady).toContain('临时地址')
-    expect(MOBILE_CONTROL_MESSAGES.zh.lanSetupRequired).toContain('选择上方网络')
-    expect(MOBILE_CONTROL_MESSAGES.zh.frpAttachTokenReenter).toContain('重新输入共享 Token')
-    expect((MOBILE_CONTROL_MESSAGES.en as Record<string, string>).frpEntryTlsPublic).not.toContain('IP certificate')
+    expect((MOBILE_CONTROL_MESSAGES.zh as Record<string, string>).mobileAccess).toBe('移动访问')
+    expect((MOBILE_CONTROL_MESSAGES.zh as Record<string, string>).lanSetupRequired).toContain('选择上方网络')
+    expect((MOBILE_CONTROL_MESSAGES.en as Record<string, string>).directoryIntro).toContain('phone')
     const englishReasons = Object.keys(DIAGNOSTIC_REASON_MESSAGES.en).sort()
     expect(Object.keys(DIAGNOSTIC_REASON_MESSAGES.it).sort()).toEqual(englishReasons)
     expect(Object.keys(DIAGNOSTIC_REASON_MESSAGES.zh).sort()).toEqual(englishReasons)
-    expect(DIAGNOSTIC_REASON_MESSAGES.en['remote-ready-via-proxy'][0]).toContain('phone reachability is not verified')
-    expect(DIAGNOSTIC_REASON_MESSAGES.it['remote-ready-via-proxy'][0]).toContain('telefono')
-    expect(DIAGNOSTIC_REASON_MESSAGES.zh['remote-ready-via-proxy'][0]).toContain('尚未验证手机网络')
+    expect(DIAGNOSTIC_REASON_MESSAGES.en['lan-ready'][0]).toContain('phone reachability is unverified')
+    expect(DIAGNOSTIC_REASON_MESSAGES.it['lan-ready'][0]).toContain('telefono')
+    expect(DIAGNOSTIC_REASON_MESSAGES.zh['lan-ready'][0]).toContain('尚未验证')
     const englishReportKeys = Object.keys(LOCALIZED_DIAGNOSTIC_COPY.en).sort()
     expect(Object.keys(LOCALIZED_DIAGNOSTIC_COPY.it).sort()).toEqual(englishReportKeys)
     expect(Object.keys(LOCALIZED_DIAGNOSTIC_COPY.zh).sort()).toEqual(englishReportKeys)
-    expect(LOCALIZED_DIAGNOSTIC_COPY.zh.networkAction).toContain('dsh-mobile setup')
-  })
-
-  it('maps every remote provider the host can report, including cloudflared', () => {
-    // The control UI maps the host's provider string onto its own union and
-    // falls back to the built-in provider when the name is unknown. A provider
-    // missing from that mapping would silently render another provider's
-    // wording and state instead of failing, so every supported name is pinned.
-    for (const provider of ['tailscale', 'cpolar', 'cloudflared', 'frp', 'origin'] as const) {
-      expect(parseMobileRemoteProvider(provider)).toBe(provider)
-    }
-    expect(parseMobileRemoteProvider('cloudfare')).toBe('tailscale')
-    expect(parseMobileRemoteProvider('')).toBe('tailscale')
-    expect(parseMobileRemoteProvider(undefined)).toBe('tailscale')
-    expect(parseMobileRemoteProvider(42)).toBe('tailscale')
-  })
-
-  it('localizes both cloudflared tunnel modes without implying either is the only one', () => {
-    // Keys appended with Object.assign are not part of the inferred catalog type,
-    // so read them through the same cast the existing origin assertions use.
-    const en = MOBILE_CONTROL_MESSAGES.en as Record<string, string>
-    const it = MOBILE_CONTROL_MESSAGES.it as Record<string, string>
-    const zh = MOBILE_CONTROL_MESSAGES.zh as Record<string, string>
-    // The provider now runs a quick tunnel *or* a named tunnel, so the badge and
-    // description must not claim an account is never needed.
-    expect(en.cloudflaredBadge).toBe('Account optional')
-    expect(zh.cloudflaredBadge).toBe('账号可选')
-    expect(it.cloudflaredBadge).toBe('Account facoltativo')
-    expect(en.prepareCloudflared).toBe('Prepare cloudflared')
-    for (const [catalog, label] of [[en, 'en'], [it, 'it'], [zh, 'zh']] as const) {
-      expect(catalog.cloudflaredDescription, label).toMatch(/temporary|临时|temporaneo/iu)
-      expect(catalog.cloudflaredDescription, label).toMatch(/fixed|fixed domain|固定|fisso/iu)
-    }
-    // A quick tunnel is temporary, rate-limited, and carries no uptime promise;
-    // the UI must say so rather than implying a production-grade channel.
-    expect(en.cloudflaredQuickNote).toContain('rate-limited')
-    expect(en.cloudflaredQuickNote).toContain('no uptime guarantee')
-    expect(zh.cloudflaredQuickNote).toContain('无可用性保证')
-    expect(it.cloudflaredQuickNote).toContain('senza garanzia')
-    // The named-tunnel note must state the token's real handling, because that is
-    // the part a user cannot verify from the UI.
-    expect(en.cloudflaredNamedNote).toContain('environment')
-    expect(zh.cloudflaredNamedNote).toContain('环境变量')
-    expect(it.cloudflaredNamedNote).toContain('ambiente')
-    // The component-readiness line no longer describes only a quick tunnel: the
-    // mode-specific note carries that, and a stale claim here would contradict it.
-    for (const [catalog, label] of [[en, 'en'], [it, 'it'], [zh, 'zh']] as const) {
-      expect(catalog.cloudflaredReady, label).not.toMatch(/temporary|临时|temporaneo/iu)
-      expect(catalog.remoteStartingCloudflared, label).not.toMatch(/temporary|临时|temporaneo/iu)
-    }
-    for (const catalog of [en, it, zh]) {
-      // The badge states the real difference (account optional), not a regional claim.
-      expect(catalog.cloudflaredBadge).not.toMatch(/mainland|国内/u)
-      for (const key of [
-        'cloudflaredDescription', 'cloudflaredQuickNote', 'cloudflaredNamedNote', 'cloudflaredComponentNote',
-        'installConfirmCloudflared', 'purgeCloudflared', 'purgeCloudflaredConfirm',
-        'resetCloudflaredConfirm', 'reconnectingCloudflared',
-        'cloudflaredMissing', 'cloudflaredInvalid', 'cloudflaredPortUnavailable',
-        'cloudflaredLaunchFailed', 'cloudflaredTimeout', 'cloudflaredStopped',
-        'cloudflaredExited', 'cloudflaredOutputInvalid', 'cloudflaredOriginInvalid',
-      ]) {
-        expect(catalog[key]?.length).toBeGreaterThan(0)
-      }
-    }
-  })
-
-  it('parses as CSS and maps every provider failure code to copy that exists', () => {
-    // A stray brace once sat between a rule and its own declarations: the browser
-    // dropped `font` and `cursor` from every destructive button and the string-based
-    // guards above could not see it. Only a parser catches that class of defect.
-    expect(() => postcss.parse(CONTROL_STYLES)).not.toThrow()
-    // Every code the panel can translate must exist in every locale, otherwise a failed
-    // request falls back to printing the raw server code in all three languages.
-    const source = readFileSync(new URL('../src/client.ts', import.meta.url), 'utf8')
-    const table = /const REMOTE_ERROR_MESSAGE_KEYS[^{]*\{([\s\S]*?)\n\}/u.exec(source)?.[1] ?? ''
-    const keys = [...table.matchAll(/:\s*'([A-Za-z0-9]+)'/gu)].map((match) => match[1] ?? '')
-    expect(keys.length).toBeGreaterThan(40)
-    for (const [locale, catalog] of Object.entries(MOBILE_CONTROL_MESSAGES)) {
-      for (const key of keys) {
-        expect((catalog as Record<string, string>)[key], `${locale}.${key}`).toBeTruthy()
-      }
-    }
-    // The panel must route provider failures through that table rather than stringifying
-    // the error, which is what leaked `Error: cloudflared_...` to users.
-    expect(source).toContain('remoteFailureTextFor(error, \'installFailed\')')
-    expect(source).toContain('remoteFailureTextFor(error, \'requestFailed\')')
+    expect(LOCALIZED_DIAGNOSTIC_COPY.zh.reportTitle).toContain('诊断报告')
   })
 
   it('references only DSH tokens that exist, so no var() falls back to a light literal', () => {
@@ -1303,251 +1064,6 @@ describe('mobile-control localization', () => {
     expect([...unknown.keys()]).toEqual([])
   })
 
-  it('localizes own-proxy setup without equating a listening backend with public readiness', () => {
-    expect(MOBILE_CONTROL_MESSAGES.en).toMatchObject({
-      originName: 'Own reverse proxy', originSaveStart: 'Save and start backend',
-      originBackendReady: 'Backend listening', originCopyBackend: 'Copy backend address',
-    })
-    expect((MOBILE_CONTROL_MESSAGES.en as Record<string, string>).originReady).toContain('have NOT been verified')
-    expect((MOBILE_CONTROL_MESSAGES.it as Record<string, string>).originReady).toContain('NON sono stati verificati')
-    expect((MOBILE_CONTROL_MESSAGES.zh as Record<string, string>).originReady).toContain('不代表公网连接已成功')
-    expect((MOBILE_CONTROL_MESSAGES.en as Record<string, string>).originWarning).toContain('including its port')
-    expect((MOBILE_CONTROL_MESSAGES.zh as Record<string, string>).originWarning).toContain('绝不能直接暴露公网')
-    expect((MOBILE_CONTROL_MESSAGES.en as Record<string, string>).originPurgeConfirm).toContain('Paired remote devices')
-    expect((MOBILE_CONTROL_MESSAGES.zh as Record<string, string>).originPurgeConfirm).toContain('均保留')
-    for (const messages of Object.values(MOBILE_CONTROL_MESSAGES)) {
-      for (const key of ['originPublicOrigin', 'originListenHost', 'originListenPort', 'originAllowedCidrs', 'originBackendSaved']) {
-        expect((messages as Record<string, string>)[key]?.length).toBeGreaterThan(0)
-      }
-    }
-  })
-
-  it('keeps managed connection copy distinct from external backend and form preview', () => {
-    const source = readFileSync(new URL('../src/client.ts', import.meta.url), 'utf8')
-    expect(source).toContain("const managedOrigin = origin && data.originMode === 'managed'")
-    expect(source).toContain("ready: origin ? t(managedOrigin ? 'caddyVerified' : 'originReady')")
-    expect(source).toContain("originChoiceBadge.textContent = managedOrigin ? t(remoteReady ? 'ready' : 'advanced') : originListening ? t('originBackendReady') : t('advanced')")
-    expect(source).not.toContain("element('div', 'dsh-mobile-control__stage-header')")
-    expect(source).toContain('caddyModeManagedSelected === managedOrigin')
-    // The preview remains a form draft: only clean modes follow controller reads.
-    expect(source).toContain("if (!caddyModePreviewDirty) caddyModeManagedSelected = data.originMode === 'managed'")
-    for (const catalog of Object.values(MOBILE_CONTROL_MESSAGES)) {
-      const copy = catalog as Record<string, string>
-      expect(copy.caddyName?.length).toBeGreaterThan(0)
-      expect(copy.caddyModePreviewNote?.length).toBeGreaterThan(0)
-    }
-    expect((MOBILE_CONTROL_MESSAGES.en as Record<string, string>).originDescription).toContain('Caddy')
-  })
-
-  it('keeps every origin validation and runtime error translated in all locales', () => {
-    const source = readFileSync(new URL('../src/client.ts', import.meta.url), 'utf8')
-    const mapping = source.match(/const ORIGIN_ERROR_MESSAGE_KEYS[^=]*= \{([\s\S]*?)\n\}/u)?.[1] ?? ''
-    const keys = [...mapping.matchAll(/origin_[a-z_]+: '([^']+)'/gu)].map(match => match[1]!)
-    expect(keys.length).toBeGreaterThanOrEqual(11)
-    for (const messages of Object.values(MOBILE_CONTROL_MESSAGES)) {
-      for (const key of keys) expect((messages as Record<string, string>)[key]?.length).toBeGreaterThan(0)
-    }
-  })
-
-  it('wires private-origin controls and protects edited forms from stale poll snapshots', () => {
-    const source = readFileSync(new URL('../src/client.ts', import.meta.url), 'utf8')
-    expect(source).toContain('providerChoices.append(irohChoice, frpChoice, originChoice)')
-    expect(source).toContain('/api/mobile-access/remote/origin/configure')
-    expect(source).toContain('/api/mobile-access/remote/origin/purge')
-    expect(source).toContain('if (!originFormDirty && !originFormBusy)')
-    expect(source).toContain('if (remoteLoadInFlight || originFormBusy || caddyFormBusy) return')
-    expect(source).toContain('if (epoch === remoteSnapshotEpoch) renderRemote(data)')
-    expect(source).toContain("originSetup.setAttribute('aria-busy', String(originFormBusy))")
-    expect(source).toContain("input?.setAttribute('aria-invalid', 'true')")
-    expect(source).toContain("originProvider.running === true")
-    expect(source).toContain("window.confirm(t('originPurgeConfirm'))")
-    expect(CONTROL_STYLES).toContain('.dsh-mobile-control__origin-fields')
-    expect(CONTROL_STYLES).toContain('.dsh-mobile-control__origin-fields input[aria-invalid=true]')
-  })
-
-  it('keeps every iroh setup and runtime message translated in all locales', () => {
-    for (const messages of Object.values(MOBILE_CONTROL_MESSAGES)) {
-      const copy = messages as Record<string, string>
-      for (const key of ['irohName', 'irohExperimental', 'irohDescription', 'prepareIroh', 'irohInstallNote',
-        'irohComponentNote', 'irohPhaseNote', 'irohUnavailable', 'irohStarting', 'irohConnecting',
-        'irohCompanionMissing', 'irohDataDirectoryInvalid', 'irohDataDirectoryInsecure', 'irohSidecarInvalid', 'irohDownloadFailed', 'irohPlatformUnsupported', 'irohIdentityFailed',
-        'irohLaunchFailed', 'irohTimeout', 'irohInstallConfirm', 'installingIroh', 'switchingIroh',
-        'reconnectingIroh', 'resetIrohConfirm', 'irohNotReady', 'irohPairingFailed', 'irohExited',
-        'irohPairingTitle', 'generateIrohQr', 'enlargeQr', 'closeEnlargedQr', 'irohPairingReady']) {
-        expect(copy[key]?.length).toBeGreaterThan(0)
-      }
-    }
-  })
-
-  it('shows iroh verification progress and names the exact companion failure', () => {
-    const source = readFileSync(new URL('../src/client.ts', import.meta.url), 'utf8')
-    // Indeterminate progress next to the install button; the checksum check is
-    // one quick round trip, so a determinate percentage would be invented.
-    expect(source).toContain("element('progress', 'dsh-mobile-control__progress')")
-    expect(source).toContain('irohInstallProgress.hidden = false')
-    expect(source).toContain("irohInstall.setAttribute('aria-busy', 'true')")
-    // A poll landing mid-verification must not wipe the in-flight progress.
-    expect(source).toContain('let irohVerifying = false')
-    expect(source).toContain("irohComponentStatus.setAttribute('role', 'status')")
-    // A sidecar that exists but failed verification must not be reported as
-    // merely absent: that sends the user to install over something broken
-    // without naming it.
-    expect(source).toContain("irohComponentError === 'irohSidecarInvalid' ? t('irohSidecarInvalid')")
-    // The install button names the pinned download size, like the other
-    // on-demand components.
-    expect(source).toContain("t('installWithSize', { size: formatMegabytes(irohDownloadBytes) })")
-    expect(CONTROL_STYLES).toContain('.dsh-mobile-control__progress')
-    expect(source).toContain('irohQrZoomImage.src = `data:image/svg+xml;base64,${btoa(activeIrohQrSvg)}`')
-    expect(source).toContain("element('div', 'dsh-mobile-control__qr is-expandable')")
-    expect(CONTROL_STYLES).toContain('.dsh-mobile-control__qr-zoom')
-    expect(CONTROL_STYLES).toContain('.dsh-mobile-control__qr-zoom-close')
-  })
-
-  it('hides the generic pair actions while iroh owns the remote slot', () => {
-    const source = readFileSync(new URL('../src/client.ts', import.meta.url), 'utf8')
-    // The generic pair link points at the provider origin, which under iroh
-    // only resolves inside the iroh transport; the app pairs from the iroh
-    // descriptor instead.
-    expect(source).toContain('remotePair.hidden = iroh')
-    expect(source).toContain('remoteCopyLink.hidden = iroh')
-  })
-
-  it('declares the QR viewer as a modal dialog only while it is open', () => {
-    const source = readFileSync(new URL('../src/client.ts', import.meta.url), 'utf8')
-    // The viewer is mounted with the control root, so a permanent
-    // role=dialog/aria-modal="true" would make every current-modal query
-    // (this plugin's native Back router, third-party scripts and the packed
-    // Mobile fixtures) observe a modal the user cannot see. A hidden element
-    // must not claim modal semantics.
-    const mount = source.slice(source.indexOf("const irohQrZoom = element('div', 'dsh-mobile-control__qr-zoom')"),
-      source.indexOf('const setIrohQrZoomOpen = '))
-    expect(mount).not.toContain("irohQrZoom.setAttribute('role', 'dialog')")
-    expect(mount).not.toContain("irohQrZoom.setAttribute('aria-modal', 'true')")
-    expect(mount).toContain('irohQrZoom.hidden = true')
-    expect(source).toContain('const setIrohQrZoomOpen = (open: boolean): void => {')
-    const toggler = source.slice(source.indexOf('const setIrohQrZoomOpen = '), source.indexOf('irohQrZoom.append(irohQrZoomImage'))
-    expect(toggler).toContain("irohQrZoom.setAttribute('role', 'dialog')")
-    expect(toggler).toContain("irohQrZoom.setAttribute('aria-modal', 'true')")
-    expect(toggler).toContain("irohQrZoom.removeAttribute('role')")
-    expect(toggler).toContain("irohQrZoom.removeAttribute('aria-modal')")
-    expect(toggler).toContain('irohQrZoom.hidden = !open')
-    // Opening and closing, plus the provider-reset path, share that switch.
-    expect(source).toContain('setIrohQrZoomOpen(true)')
-    expect(source.match(/setIrohQrZoomOpen\(false\)/gu)?.length).toBe(2)
-    // No leftover direct visibility write can bypass the attribute owner: the
-    // element starts hidden at mount, and every later change goes through the
-    // toggler so role/aria-modal can never drift from the visible state.
-    expect(source).not.toContain('irohQrZoom.hidden = false')
-    expect(source.match(/irohQrZoom\.hidden = true/gu)?.length).toBe(1)
-  })
-
-  it('creates the restricted FRP VPS template entirely in the loopback client', () => {
-    const template = createFrpServerTemplateForClipboard(
-      7000,
-      '0123456789abcdef0123456789abcdef',
-      'https://dsh.example.com',
-    )
-    expect(template).toContain('proxyBindAddr = "127.0.0.1"')
-    expect(template).toContain('reverse_proxy 127.0.0.1:7080')
-    expect(() => createFrpServerTemplateForClipboard(7000, 'short', 'https://dsh.example.com')).toThrow()
-    expect(() => createFrpServerTemplateForClipboard(7000, '0'.repeat(32), 'http://dsh.example.com')).toThrow()
-  })
-
-  it('builds attach runbooks in the loopback client and wires the new panel controls', () => {
-    const selfSignedForm = {
-      serverAddress: '1.2.3.4',
-      serverPort: 7000,
-      token: '0123456789abcdef0123456789abcdef',
-      publicOrigin: 'https://1.2.3.4',
-      entryTls: 'self-signed' as const,
-      publicPort: 33_080,
-    }
-    const selfSigned = createFrpAttachTemplateForClipboard(selfSignedForm)
-    // The token is part of the local half by design; the VPS half never installs frps.
-    expect(selfSigned).toContain('type = "tcp"')
-    expect(selfSigned).toContain('remotePort = 33080')
-    expect(selfSigned).toContain('ufw allow 33080/tcp')
-    expect(selfSigned.split('---- (a)')[1]!.split('---- (b)')[0]).not.toContain('auth.token')
-    const proxyName = 'dsh-mobile-0123456789ab'
-    const namedRunbook = createFrpAttachTemplateForClipboard(selfSignedForm, { proxyName })
-    expect(namedRunbook).toContain(`name = "${proxyName}"`)
-    expect(namedRunbook).not.toContain('name = "dsh-mobile"\n')
-    expect(createFrpAttachFrpcTomlForClipboard(selfSignedForm, { proxyName, revealToken: true }))
-      .toContain(`name = "${proxyName}"`)
-    const http = createFrpAttachTemplateForClipboard({
-      serverAddress: '1.2.3.4',
-      serverPort: 7000,
-      token: '0123456789abcdef0123456789abcdef',
-      publicOrigin: 'https://1.2.3.4',
-      entryTls: 'public-ip-cert',
-      vhostHttpPort: 8080,
-    })
-    expect(http).toContain('reverse_proxy 127.0.0.1:8080')
-    // Attach without the user's real vhost port must report the host's own code.
-    expect(frpAttachFormErrorCode({
-      serverAddress: '1.2.3.4',
-      serverPort: 7000,
-      token: '0123456789abcdef0123456789abcdef',
-      publicOrigin: 'https://1.2.3.4',
-      entryTls: 'public-ip-cert',
-    })).toBe('frp_attach_mode_requires_vhost_port')
-    expect(frpAttachFormErrorCode({
-      serverAddress: '1.2.3.4',
-      serverPort: 7000,
-      token: '0123456789abcdef0123456789abcdef',
-      publicOrigin: 'https://1.2.3.4',
-      entryTls: 'self-signed',
-    })).toBeUndefined()
-
-    const source = readFileSync(new URL('../src/client.ts', import.meta.url), 'utf8')
-    expect(source).toContain("t('frpModeAttach')")
-    expect(source).toContain('frpModeDraft = true')
-    expect(source).toContain("frpVhostPort.value = ''")
-    expect(source).not.toContain("frpVhostPort.value = '7080'")
-    expect(source).toContain("facts.viaProxy === true")
-    expect(source).toContain("t('frpEntryTlsSelfSigned')")
-    expect(source).toContain("t('frpPublicPortHint')")
-    expect(source).toContain("t('frpAttachPlanCopied')")
-    expect(source).toContain("t('frpAttachSelfCheck')")
-    expect(source).toContain("t('frpAttachTokenReenter')")
-    expect(source).toContain('frpCopyAttachPlan.hidden = true; frpCopyAttachPlan.disabled = true')
-    expect(source).toContain('frpCopyAttachToken.hidden = true; frpCopyAttachToken.disabled = true')
-    expect(source).toContain('frpStep2Text.textContent = attachSelected && configuredFrpProxyName === undefined')
-    expect(source).toContain('frpCopyAttachPlan.disabled = remoteProviderBusy || configuredFrpProxyName === undefined')
-    expect(source).toContain('frpCopyAttachToken.disabled = remoteProviderBusy || configuredFrpProxyName === undefined')
-    expect(source).toContain('createFrpAttachTemplateForClipboard(attachForm, { proxyName })')
-    expect(source).toContain('createFrpAttachFrpcTomlForClipboard(attachForm, {')
-    expect(source.match(/const proxyName = frpClipboardProxyName\(\)/gu)).toHaveLength(2)
-    expect(source.match(/if \(proxyName === undefined\) return/gu)).toHaveLength(2)
-    expect(source).toMatch(/remoteStatus\.textContent = t\('loadingRemoteStatus'\)\r?\n\s+loadRemote\(\)/u)
-    expect(source).not.toContain('body: JSON.stringify({ ...form, revealToken: true })')
-    expect(source).toContain("t(selfSignedSelected ? 'frpAppRequirementSelfSigned' : 'frpAppRequirement')")
-    expect(source).toContain('/api/mobile-access/remote/frp/attach-plan')
-    expect(source).toContain('/api/mobile-access/remote/frp/self-check')
-    // Status, attach validation, and diagnostics use the same code-to-copy table.
-    expect(source.match(/frp_attach_mode_requires_vhost_port: 'frpAttachModeRequiresVhostPort'/gu)).toHaveLength(1)
-    expect(source.match(/frp_attach_cert_unknown: 'frpAttachCertUnknownError'/gu)).toHaveLength(1)
-    expect(source.match(/frp_entry_tls_invalid: 'frpEntryTlsInvalid'/gu)).toHaveLength(1)
-    expect(source.match(/frp_self_signed_requires_public_ipv4: 'frpSelfSignedRequiresPublicIpv4'/gu)).toHaveLength(1)
-    expect(source.match(/frp_ingress_ca_expired: 'frpIngressCaExpired'/gu)).toHaveLength(1)
-    expect(source.match(/frp_ingress_ca_invalid: 'frpIngressCaInvalid'/gu)).toHaveLength(1)
-    expect(source.match(/frp_ingress_ca_changed: 'frpIngressCaChanged'/gu)).toHaveLength(1)
-    expect(source.match(/frp_ingress_renewal_failed: 'frpIngressRenewalFailed'/gu)).toHaveLength(1)
-    expect(source).toContain("t('frpAttachCaExpiring'")
-    expect(CONTROL_STYLES).toContain('.dsh-mobile-control__frp-hint')
-    expect(CONTROL_STYLES).toContain('.dsh-mobile-control__frp-fields select')
-    // The step-2 group <summary> is the visible heading while the group is
-    // collapsed, so it must follow the same attach/deploy switch as the inner
-    // title instead of keeping the construction-time deploy copy.
-    expect(source).toContain("frpVpsSummary.textContent = t(attachSelected ? 'frpStep2TitleAttach' : 'frpStep2Title')")
-    // `hidden` has to win over the container's `display:grid`, or the SSH deploy
-    // fields stay visible in attach mode even though the client sets `hidden`.
-    expect(CONTROL_STYLES).toContain('.dsh-mobile-control__frp-fields[hidden]{display:none}')
-    const routes = readFileSync(new URL('../src/plugin.ts', import.meta.url), 'utf8')
-    expect(routes).toContain('/remote/frp/attach-plan')
-    expect(routes).toContain('/remote/frp/self-check')
-  })
-
   it('manages admin-approved third-party WebSocket paths from the loopback panel', () => {
     const source = readFileSync(new URL('../src/client.ts', import.meta.url), 'utf8')
     expect(source).toContain('/api/mobile-access/remote/websocket-paths')
@@ -1562,7 +1078,7 @@ describe('mobile-control localization', () => {
     expect(source).toContain('wsGroupOf')
     expect(source).toContain('wsPathsAllowAll')
     expect(source).toContain('dsh-mobile-control__ws-dot')
-    expect(source).toContain('setInterval(() => { pollWsBlocked(); if (!panel.hidden) void extensionRecovery.refresh() }, 20_000)')
+    expect(source).toContain('setInterval(pollWsBlocked, 20_000)')
     expect(MOBILE_CONTROL_MESSAGES.en.wsPathsAllowAll).toBe('Allow all')
     expect(source).toContain('diagnosticsChecks, wsPathsSection, diagnosticsDetails')
     expect(source).toContain("if (view === 'diagnostics') {")
@@ -1577,7 +1093,7 @@ describe('mobile-control localization', () => {
     expect(source).toContain("useMobileNativeSettingsAction('mobile.switch-computer')")
     expect(source).toContain("dsh-mobile-native-ready")
     expect(source).toContain("if (!desktopAdmin) {")
-    expect(source).toContain("t('httpFrameWarning')")
+    expect(source).toContain("t('lanAccess')")
   })
 
   it('shows Android notification settings in DSH General and routes it through the scoped bridge', () => {

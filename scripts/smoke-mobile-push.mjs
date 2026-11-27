@@ -38,7 +38,7 @@ const usage = `Usage: node scripts/smoke-mobile-push.mjs [--transport-self-test|
 
 Full packed smoke requires explicit artifacts:
   DSH_BOOT_SMOKE_BIN=/path/to/owned/dsh/lib/bin.js
-  DSH_BOOT_SMOKE_MOBILE_TARBALL=/path/to/coherent-built-dsh-mobile.tgz
+  DSH_BOOT_SMOKE_MOBILE_TARBALL=/path/to/coherent-built-mauwork-mobile.tgz
 
 Optional: DSH_PUSH_EVIDENCE_DIR=<absolute dir> retains raw per-child guard/helper/preflight
 evidence before the owned temporary root is removed (private diagnostics; CI needs no such dir).
@@ -1228,15 +1228,15 @@ async function runFullSmoke({ negativeControl = false, pairDiagnostic = false } 
     const packageManifest = JSON.parse(await traced('read-installed-profile-manifest', () => readFile(join(profile, 'package.json'), 'utf8')))
     assert(packageManifest.dsh.profile.bundles.includes(packedFixture.packageName), 'Actual DSH profile did not select the public Host fixture')
     assert(packageManifest.dependencies[packedFixture.packageName], 'Actual DSH profile did not install the Host fixture tarball')
-    const installedMobile = join(profile, 'node_modules', 'dsh-mobile')
+    const installedMobile = join(profile, 'node_modules', '@mauwork', 'mobile-access')
     const installedRequire = createRequire(join(installedMobile, 'package.json'))
     const installedMobileManifest = JSON.parse(await traced('read-packed-mobile-manifest', () => readFile(join(installedMobile, 'package.json'), 'utf8')))
     const installedHostEntry = await traced('resolve-packed-host-entry', () => realpath(join(installedMobile, installedMobileManifest.main)))
     const installedClientEntry = await traced('resolve-packed-client-entry', () => realpath(join(installedMobile, installedMobileManifest.exports['./client'].default)))
     const installedHostIdentity = await traced('read-packed-host-identity', () => installedPackageIdentity(installedHostEntry))
     const installedClientIdentity = await traced('read-packed-client-identity', () => installedPackageIdentity(installedClientEntry))
-    assert.equal(installedHostIdentity.name, 'dsh-mobile')
-    assert.equal(installedClientIdentity.name, 'dsh-mobile')
+    assert.equal(installedHostIdentity.name, '@mauwork/mobile-access')
+    assert.equal(installedClientIdentity.name, '@mauwork/mobile-access')
     assert.equal(installedHostIdentity.version, installedMobileManifest.version)
     assert.equal(installedClientIdentity.version, installedMobileManifest.version)
     const installedWebPushPath = installedRequire.resolve('web-push')

@@ -41,9 +41,8 @@ export interface PluginReleaseStatus {
   readonly updateSupported: boolean
   readonly androidVersion?: string
   readonly androidDownloadUrl: string
-  /** Actual byte sizes of the published APKs, resolved from the GitHub release assets. */
+  /** Actual byte size of the published APK, resolved from the GitHub release assets. */
   readonly androidCompatBytes?: number
-  readonly androidIrohBytes?: number
   /** Trimmed GitHub release notes for the selected npm version. */
   readonly releaseNotes?: string
 }
@@ -265,7 +264,7 @@ async function fetchAndroidAssetSizes(
   version: string,
   tag: string,
   signal: AbortSignal,
-): Promise<{ readonly compatBytes?: number; readonly irohBytes?: number }> {
+): Promise<{ readonly compatBytes?: number }> {
   try {
     const response = await fetcher(`${GITHUB_RELEASE_API}${encodeURIComponent(tag)}`, {
       headers: { accept: 'application/vnd.github+json', 'user-agent': 'dsh-mobile-release-check' },
@@ -283,11 +282,7 @@ async function fetchAndroidAssetSizes(
       return undefined
     }
     const compatBytes = sizeOf(`dsh-mobile-android-v${version}.apk`)
-    const irohBytes = sizeOf(`dsh-mobile-android-v${version}-iroh.apk`)
-    return {
-      ...(compatBytes === undefined ? {} : { compatBytes }),
-      ...(irohBytes === undefined ? {} : { irohBytes }),
-    }
+    return compatBytes === undefined ? {} : { compatBytes }
   } catch {
     return {}
   }
@@ -513,7 +508,7 @@ export class PluginReleaseManager {
   private activeUpdate: Promise<PluginUpdateResult> | undefined
   private readonly assetLookupOwner = new AbortController()
   private assetLookup: Promise<void> | undefined
-  private assetSizes: { readonly downloadUrl: string; readonly compatBytes?: number; readonly irohBytes?: number } | undefined
+  private assetSizes: { readonly downloadUrl: string; readonly compatBytes?: number } | undefined
 
   constructor(options: PluginReleaseManagerOptions) {
     this.profileDirectory = options.profileDirectory
@@ -553,7 +548,6 @@ export class PluginReleaseManager {
       ...(android === undefined ? {} : { androidVersion: android.version }),
       androidDownloadUrl: android?.downloadUrl ?? GITHUB_RELEASES_URL,
       ...(androidSizes?.compatBytes === undefined ? {} : { androidCompatBytes: androidSizes.compatBytes }),
-      ...(androidSizes?.irohBytes === undefined ? {} : { androidIrohBytes: androidSizes.irohBytes }),
       ...(releaseNotes === undefined ? {} : { releaseNotes }),
     })
     this.cache = { expiresAt: this.now() + STATUS_CACHE_MS, status }
@@ -575,7 +569,6 @@ export class PluginReleaseManager {
         if (this.cache?.status.androidDownloadUrl === android.downloadUrl) {
           this.cache = { ...this.cache, status: Object.freeze({ ...this.cache.status,
             ...(sizes.compatBytes === undefined ? {} : { androidCompatBytes: sizes.compatBytes }),
-            ...(sizes.irohBytes === undefined ? {} : { androidIrohBytes: sizes.irohBytes }),
           }) }
         }
       }).finally(() => { this.assetLookup = undefined })

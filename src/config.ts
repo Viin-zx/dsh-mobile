@@ -5,7 +5,7 @@ import z from '@deepseek-ai/schemastery'
 import { isIP } from './ip.js'
 import { isLoopbackAddress, parseAuthority, parseCidr, type AuthoritySpec, type ParsedCidr } from './network.js'
 import { normalizeWebSocketPaths } from './websocket-paths.js'
-import { resolveHostExecution, type HostExecutionConfig, type ResolvedHostExecutionConfig } from './extension-worker-config.js'
+import { resolveDirectoryConfig, type DirectoryConfig, type ResolvedDirectoryConfig } from './directory/config.js'
 
 /** Optional compression for exact, already authorized WebSocket paths. */
 export interface WebSocketCompressionConfig {
@@ -46,8 +46,6 @@ export type TlsConfig = ProvidedTlsConfig | DisabledTlsConfig
 
 /** Operator-facing plugin configuration. */
 export interface PluginConfig {
-  /** Local host execution mode and owned worker budgets; defaults to in-process. */
-  hostExecution?: HostExecutionConfig
   /** Optional setup JSON written by the packaged CLI. */
   setupFile?: string
   /** Preferred HTTPS origin used to derive the public authority and listener port. */
@@ -95,15 +93,6 @@ export interface PluginConfig {
     keyFile?: string
     caFile?: string
   }
-  /**
-   * Reserved cpolar subdomain passed through as `cpolar http -subdomain`.
-   *
-   * A compatible account reservation and region are required. Unset or blank values
-   * keep provider-selected allocation; credentials may still expire or be revoked.
-   */
-  cpolarSubdomain?: string
-  /** cpolar region for `-region`; use the region chosen when reserving the subdomain. */
-  cpolarRegion?: string
   pairingTtlMs?: number
   deviceTtlMs?: number
   sessionTtlMs?: number
@@ -122,11 +111,12 @@ export interface PluginConfig {
   rateLimitWindowMs?: number
   maxPairingAttempts?: number
   maxRateLimitKeys?: number
+  /** Account directory settings; disabled when absent or `enabled: false`. */
+  directory?: DirectoryConfig
 }
 
 /** Resolved, validated security and resource limits. */
 export interface ResolvedGatewayConfig {
-  readonly hostExecution: ResolvedHostExecutionConfig
   readonly listenHost: string
   readonly listenPort: number
   readonly upstreamOrigin: URL
@@ -136,8 +126,6 @@ export interface ResolvedGatewayConfig {
   readonly allowedCidrs: readonly ParsedCidr[]
   readonly adminAllowedCidrs: readonly ParsedCidr[]
   readonly stateFile: string
-  /** Local extension root adjacent to the mobile-access state file. */
-  readonly extensionsDir: string
   readonly customCssFile: string
   readonly customScriptFile: string
   readonly mobileLayoutFile: string
@@ -154,7 +142,7 @@ export interface ResolvedGatewayConfig {
   readonly tls: TlsConfig
   /** Whether the public hop is HTTPS, even when a trusted loopback proxy terminates TLS. */
   readonly publicTls: boolean
-  /** LAN discovery is disabled for private proxy listeners such as Funnel ingress. */
+  /** LAN discovery is disabled for private listeners that must not advertise themselves. */
   readonly discovery: boolean
   readonly pairingTtlMs: number
   readonly deviceTtlMs: number
@@ -171,19 +159,12 @@ export interface ResolvedGatewayConfig {
   readonly rateLimitWindowMs: number
   readonly maxPairingAttempts: number
   readonly maxRateLimitKeys: number
+  /** Resolved account directory settings; absent when disabled. */
+  readonly directory: ResolvedDirectoryConfig | undefined
 }
 
 /** Loader-facing defaults; {@link parseGatewayConfig} enforces cross-field security rules. */
 export const Config: z<PluginConfig> = z.object({
-  hostExecution: z.object({
-    mode: z.union([z.const('in-process'), z.const('worker')]),
-    // Omission selects every local host; an explicit empty array selects none.
-    extensions: z.union([z.const(undefined), z.array(String)]),
-    maxWorkers: z.natural(), maxRegistrations: z.natural(), maxOldGenerationSizeMb: z.natural(), maxYoungGenerationSizeMb: z.natural(), stackSizeMb: z.natural(),
-    activationTimeoutMs: z.natural(), operationTimeoutMs: z.natural(), cancelGraceMs: z.natural(), streamCancelGraceMs: z.natural(), disposeGraceMs: z.natural(),
-    resultMaxBytes: z.natural(), streamWindowBytes: z.natural(), streamChunkBytes: z.natural(), streamAggregateBytes: z.natural(),
-    logWindowMs: z.natural(), logMessagesPerWindow: z.natural(), logMessageBytes: z.natural(),
-  }) as z<HostExecutionConfig>,
   setupFile: z.string().hidden(),
   publicOrigin: z.string(),
   listenHost: z.string(),
@@ -218,8 +199,6 @@ export const Config: z<PluginConfig> = z.object({
     keyFile: z.string(),
     caFile: z.string(),
   }),
-  cpolarSubdomain: z.string(),
-  cpolarRegion: z.string(),
   pairingTtlMs: z.natural(),
   deviceTtlMs: z.natural(),
   sessionTtlMs: z.natural(),
@@ -235,6 +214,14 @@ export const Config: z<PluginConfig> = z.object({
   rateLimitWindowMs: z.natural(),
   maxPairingAttempts: z.natural(),
   maxRateLimitKeys: z.natural(),
+  directory: z.object({
+    enabled: z.boolean(),
+    deviceName: z.string(),
+    requireApproval: z.boolean(),
+    approvalTimeoutMs: z.natural(),
+    heartbeatIntervalMs: z.natural(),
+    allowInsecureLan: z.boolean(),
+  }),
 })
 
 /** Resolve one optional boolean with an explicit default; reject other types. */
@@ -457,7 +444,6 @@ export function parseGatewayConfig(raw: unknown): ResolvedGatewayConfig {
 
   return Object.freeze({
     listenHost,
-    hostExecution: resolveHostExecution(value.hostExecution),
     listenPort,
     upstreamOrigin,
     authorities: Object.freeze(authorities),
@@ -465,7 +451,6 @@ export function parseGatewayConfig(raw: unknown): ResolvedGatewayConfig {
     allowedCidrs: Object.freeze(allowedCidrs),
     adminAllowedCidrs: Object.freeze(adminAllowedCidrs),
     stateFile: absoluteFile(value.stateFile, 'stateFile'),
-    extensionsDir: join(dirname(absoluteFile(value.stateFile, 'stateFile')), 'extensions'),
     customCssFile: value.customCssFile === undefined
       ? join(dirname(absoluteFile(value.stateFile, 'stateFile')), 'mobile.css')
       : absoluteFile(value.customCssFile, 'customCssFile'),
@@ -507,5 +492,6 @@ export function parseGatewayConfig(raw: unknown): ResolvedGatewayConfig {
     rateLimitWindowMs: integer(value.rateLimitWindowMs, 'rateLimitWindowMs', 60_000, 1_000, 3_600_000),
     maxPairingAttempts: integer(value.maxPairingAttempts, 'maxPairingAttempts', 8, 1, 100),
     maxRateLimitKeys: integer(value.maxRateLimitKeys, 'maxRateLimitKeys', 256, 1, 4096),
+    directory: resolveDirectoryConfig(value.directory),
   })
 }
