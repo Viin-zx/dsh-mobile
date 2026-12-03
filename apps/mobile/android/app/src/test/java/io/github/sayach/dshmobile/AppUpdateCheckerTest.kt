@@ -7,15 +7,35 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppUpdateCheckerTest {
+    private val compatUrl =
+        "https://mauwork-releases.oss-cn-hangzhou.aliyuncs.com/updates/android/android-v0.7.5/dsh-mobile-android-v0.7.5.apk"
+    private val irohUrl =
+        "https://mauwork-releases.oss-cn-hangzhou.aliyuncs.com/updates/android/android-v0.7.5/dsh-mobile-android-v0.7.5-iroh.apk"
+    private val filesJson = """{"compatibility":"$compatUrl","iroh":"$irohUrl"}"""
+
     private fun descriptor(
         version: String = "0.7.5",
         versionCode: Int = 90,
         releaseTag: String = "android-v0.7.5",
-    ): ByteArray = """{"version":"$version","versionCode":$versionCode,"releaseTag":"$releaseTag"}""".toByteArray()
+        files: String = filesJson,
+    ): ByteArray = """{"version":"$version","versionCode":$versionCode,"releaseTag":"$releaseTag","files":$files}""".toByteArray()
+
+    private fun info(versionCode: Int = 90): AppUpdateInfo =
+        AppUpdateInfo("0.7.5", versionCode, "android-v0.7.5", compatUrl, irohUrl)
 
     @Test
     fun parsesACompletePublishedDescriptor() {
-        assertEquals(AppUpdateInfo("0.7.5", 90, "android-v0.7.5"), AppUpdatePolicy.parseDescriptor(descriptor()))
+        assertEquals(
+            AppUpdateInfo("0.7.5", 90, "android-v0.7.5", compatUrl, irohUrl),
+            AppUpdatePolicy.parseDescriptor(descriptor()),
+        )
+    }
+
+    @Test
+    fun keepsTheTwoBuildLanesOnTheirOwnUrls() {
+        val published = requireNotNull(AppUpdatePolicy.parseDescriptor(descriptor()))
+        assertEquals(compatUrl, published.apkUrl(irohFull = false))
+        assertEquals(irohUrl, published.apkUrl(irohFull = true))
     }
 
     @Test
@@ -31,6 +51,24 @@ class AppUpdateCheckerTest {
     }
 
     @Test
+    fun rejectsDescriptorsWithoutDownloadableApkUrls() {
+        assertNull(AppUpdatePolicy.parseDescriptor(
+            """{"version":"0.7.5","versionCode":90,"releaseTag":"android-v0.7.5"}""".toByteArray(),
+        ))
+        assertNull(AppUpdatePolicy.parseDescriptor(descriptor(files = """{"compatibility":"$compatUrl"}""")))
+        assertNull(AppUpdatePolicy.parseDescriptor(descriptor(
+            files = """{"compatibility":"http://mauwork-releases.oss-cn-hangzhou.aliyuncs.com/a.apk","iroh":"$irohUrl"}""",
+        )))
+        assertNull(AppUpdatePolicy.parseDescriptor(descriptor(
+            files = """{"compatibility":"https://evil.example/a.apk","iroh":"$irohUrl"}""",
+        )))
+        assertNull(AppUpdatePolicy.parseDescriptor(descriptor(
+            files = """{"compatibility":"https://mauwork-releases.oss-cn-hangzhou.aliyuncs.com/a.html","iroh":"$irohUrl"}""",
+        )))
+        assertNull(AppUpdatePolicy.parseDescriptor(descriptor(files = """{"compatibility":"$compatUrl","iroh":""}""")))
+    }
+
+    @Test
     fun rejectsAnOversizedDescriptor() {
         val oversized = ByteArray(17 * 1024) { ' '.code.toByte() }
         assertNull(AppUpdatePolicy.parseDescriptor(oversized))
@@ -38,16 +76,15 @@ class AppUpdateCheckerTest {
 
     @Test
     fun onlyAHigherBuildNumberIsAnUpdate() {
-        val published = AppUpdateInfo("0.7.5", 90, "android-v0.7.5")
-        assertTrue(AppUpdatePolicy.isNewer(published, 89))
-        assertFalse(AppUpdatePolicy.isNewer(published, 90))
-        assertFalse(AppUpdatePolicy.isNewer(published, 91))
+        assertTrue(AppUpdatePolicy.isNewer(info(versionCode = 90), 89))
+        assertFalse(AppUpdatePolicy.isNewer(info(versionCode = 90), 90))
+        assertFalse(AppUpdatePolicy.isNewer(info(versionCode = 90), 91))
     }
 
     @Test
     fun opensThePublishedReleasePage() {
         assertEquals(
-            "https://github.com/saya-ch/dsh-mobile/releases/tag/android-v0.7.5",
+            "https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.7.5",
             AppUpdatePolicy.releasePageUrl("android-v0.7.5"),
         )
     }

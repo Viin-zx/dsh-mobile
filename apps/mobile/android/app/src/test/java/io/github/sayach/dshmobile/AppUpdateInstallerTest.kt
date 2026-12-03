@@ -39,24 +39,8 @@ class AppUpdateInstallerTest {
     }
 
     @Test
-    fun assetNamesKeepFullAndCompatBuildsOnTheirOwnLane() {
-        assertEquals(
-            "dsh-mobile-android-v0.7.6-iroh.apk",
-            AppUpdateInstaller.apkAssetName("0.7.6", irohFull = true),
-        )
-        assertEquals(
-            "dsh-mobile-android-v0.7.6.apk",
-            AppUpdateInstaller.apkAssetName("0.7.6", irohFull = false),
-        )
-    }
-
-    @Test
-    fun urlsPointAtTheReleaseDownloadPage() {
-        val apk = AppUpdateInstaller.apkUrl("android-v0.7.6", "dsh-mobile-android-v0.7.6.apk")
-        assertEquals(
-            "https://github.com/saya-ch/dsh-mobile/releases/download/android-v0.7.6/dsh-mobile-android-v0.7.6.apk",
-            apk,
-        )
+    fun shaSidecarSitsNextToThePublishedApk() {
+        val apk = "https://mauwork-releases.oss-cn-hangzhou.aliyuncs.com/updates/android/android-v0.0.1/dsh-mobile-android-v0.0.1.apk"
         assertEquals("$apk.sha256", AppUpdateInstaller.shaUrl(apk))
     }
 

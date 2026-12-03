@@ -106,7 +106,7 @@ describe('release version and documentation gate', () => {
     expect((await check({ 'apps/mobile/release.json': JSON.stringify(descriptor) })).status).toBe(1)
   })
 
-  it('accepts an independent Android tag only after both native version fields advance', async () => {
+  it('accepts an independent Android tag after versionCode advances', async () => {
     const result = await check({
       'apps/mobile/android/app/build.gradle.kts': 'applicationId = "io.github.sayach.dshmobile"\nversionName = "0.5.7"\nversionCode = 77\n',
     }, 'android', 'android-v0.5.7')
@@ -114,10 +114,18 @@ describe('release version and documentation gate', () => {
     expect(result.output).toContain('Android release tag ok: android-v0.5.7')
   })
 
+  it('allows a published App version line to restart while versionCode keeps increasing', async () => {
+    const result = await check({
+      'apps/mobile/android/app/build.gradle.kts': 'applicationId = "io.github.sayach.dshmobile"\nversionName = "0.0.1"\nversionCode = 77\n',
+    }, 'android', 'android-v0.0.1')
+    expect(result.status).toBe(0)
+    expect(result.output).toContain('Android release tag ok: android-v0.0.1')
+  })
+
   it.each([
     ['0.5.7', 77, 'v0.5.7', 'io.github.sayach.dshmobile', 'GITHUB_REF_NAME'],
-    ['0.5.6', 76, 'android-v0.5.6', 'io.github.sayach.dshmobile', 'increment both'],
-    ['0.5.6', 77, 'android-v0.5.6', 'io.github.sayach.dshmobile', 'increment both'],
+    ['0.5.6', 76, 'android-v0.5.6', 'io.github.sayach.dshmobile', 'raise versionCode'],
+    ['0.5.6', 77, 'android-v0.5.6', 'io.github.sayach.dshmobile', 'raise versionCode'],
     ['0.5.7', 76, 'android-v0.5.7', 'io.github.sayach.dshmobile', 'must not precede or reuse'],
     ['0.5.7', 77, 'android-v0.5.7', 'io.github.fork.app', 'established applicationId'],
   ])('rejects an invalid Android release (version=%s build=%s tag=%s package=%s)', async (appVersion, versionCode, tag, applicationId, message) => {

@@ -35,29 +35,20 @@ internal sealed class UpdateDownloadError(message: String) : IOException(message
 /**
  * Downloads a published update APK and hands it to the platform package installer.
  *
- * The APK and its `.sha256` sidecar are the exact assets the release workflow uploads
- * (`for apk in dsh-mobile-android-v*.apk; do sha256sum "$apk" > "$apk.sha256"; done`), so
- * both URLs are derived from the release descriptor without changing `release.json`:
- * `.../releases/download/<tag>/<asset>` and `<that>.sha256`. Nothing installs unless the
- * streamed bytes hash to the published value; a mismatch deletes the file.
+ * The APK and its `.sha256` sidecar are the exact objects the release bucket stores
+ * (`sha256sum <apk> > <apk>.sha256`), so the sidecar URL is the APK URL plus
+ * `.sha256`. Nothing installs unless the streamed bytes hash to the published value;
+ * a mismatch deletes the file.
  *
  * The full (`-iroh`) build and the compatibility build stay on their own lane: a phone
  * running the native iroh transport downloads the full APK, anything else the compat one,
  * so an update can never replace a 64-bit-only install with a build that drops an ABI.
  */
 internal object AppUpdateInstaller {
-    const val RELEASE_DOWNLOAD_BASE = "https://github.com/saya-ch/dsh-mobile/releases/download/"
     const val MAX_APK_BYTES = 200L * 1024 * 1024
     const val UPDATE_SUBDIR = "updates"
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val READ_TIMEOUT_MS = 15_000
-
-    /** Exact asset name the release workflow uploads for one version. */
-    fun apkAssetName(version: String, irohFull: Boolean): String =
-        "dsh-mobile-android-v$version${if (irohFull) "-iroh" else ""}.apk"
-
-    fun apkUrl(releaseTag: String, assetName: String): String =
-        "$RELEASE_DOWNLOAD_BASE$releaseTag/$assetName"
 
     fun shaUrl(apkUrl: String): String = "$apkUrl.sha256"
 

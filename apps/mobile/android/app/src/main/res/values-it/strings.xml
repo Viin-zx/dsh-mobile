@@ -217,7 +217,7 @@
     <string name="update_open_settings">Apri impostazioni</string>
     <string name="update_installing">Download completato, apertura del programma di installazione…</string>
     <string name="update_check_failed">Verifica non riuscita</string>
-    <string name="update_check_failed_message">Impossibile raggiungere GitHub per leggere l\'ultima versione dell\'App. Controlla la rete e riprova.</string>
+    <string name="update_check_failed_message">Impossibile raggiungere il server di download per leggere l\'ultima versione dell\'App. Controlla la rete e riprova.</string>
     <string name="icon_settings_failed">Impossibile cambiare l’icona. Riprova.</string>
     <string name="scan_zoom_in">Aumenta zoom</string>
     <string name="scan_zoom_out">Riduci zoom</string>

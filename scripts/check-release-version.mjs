@@ -122,7 +122,9 @@ async function main() {
   if (publishedApp.releaseTag !== `v${publishedAppVersion}` && publishedApp.releaseTag !== `android-v${publishedAppVersion}`) {
     throw new Error('Published Android releaseTag must match its version with v or android-v prefix')
   }
-  if (Number(androidBuild) < publishedApp.versionCode || compareStableVersions(androidVersion, publishedAppVersion) < 0
+  // versionCode is what Android compares for install ordering; versionName is
+  // display only and may deliberately start a new product line (Mauwork 0.0.1).
+  if (Number(androidBuild) < publishedApp.versionCode
     || (Number(androidBuild) === publishedApp.versionCode && androidVersion !== publishedAppVersion)) {
     throw new Error('Android candidate must not precede or reuse a differently versioned published App build')
   }
@@ -133,8 +135,8 @@ async function main() {
     }
     const applicationId = singleMatch(android, /^\s*applicationId\s*=\s*"([^"]+)"\s*$/gm, 'Android applicationId')
     if (applicationId !== 'io.github.sayach.dshmobile') throw new Error('Android release must retain the established applicationId')
-    if (Number(androidBuild) <= publishedApp.versionCode || compareStableVersions(androidVersion, publishedAppVersion) <= 0) {
-      throw new Error('Android release must increment both versionName and versionCode beyond the published App')
+    if (Number(androidBuild) <= publishedApp.versionCode || androidVersion === publishedAppVersion) {
+      throw new Error('Android release must raise versionCode beyond the published App and change its versionName')
     }
     console.log(`Android release tag ok: ${expectedTag}`)
   }

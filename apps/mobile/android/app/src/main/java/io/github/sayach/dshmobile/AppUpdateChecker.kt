@@ -5,23 +5,30 @@ import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** The published App descriptor, as committed to the plugin repository. */
+/** The published App descriptor, as served from the release bucket. */
 internal data class AppUpdateInfo(
     val version: String,
     val versionCode: Int,
     val releaseTag: String,
-)
+    val compatibilityUrl: String,
+    val irohUrl: String,
+) {
+    /** Exact download URL for this build lane; lanes never cross. */
+    fun apkUrl(irohFull: Boolean): String = if (irohFull) irohUrl else compatibilityUrl
+}
 
 /**
- * Reads the App release descriptor straight from GitHub.
+ * Reads the App release descriptor from the public release bucket.
  *
- * The descriptor is the same file the plugin publishes (`apps/mobile/release.json`), so
- * the check does not depend on a paired gateway or on the plugin's own update state: a
- * phone whose computer is offline can still learn about a newer signed App.
+ * The descriptor is independent of a paired gateway and of the plugin's own update
+ * state: a phone whose computer is offline can still learn about a newer signed App.
+ * Every download URL comes from the descriptor, so the App never builds asset names
+ * or release paths itself.
  */
 internal object AppUpdatePolicy {
-    const val DESCRIPTOR_URL = "https://raw.githubusercontent.com/saya-ch/dsh-mobile/main/apps/mobile/release.json"
-    private const val RELEASE_PAGE_PREFIX = "https://github.com/saya-ch/dsh-mobile/releases/tag/"
+    const val DESCRIPTOR_URL = "https://mauwork-releases.oss-cn-hangzhou.aliyuncs.com/updates/android/latest.json"
+    private const val DOWNLOAD_ORIGIN = "mauwork-releases.oss-cn-hangzhou.aliyuncs.com"
+    private const val RELEASE_PAGE_PREFIX = "https://github.com/Viin-zx/dsh-mobile/releases/tag/"
     private const val MAX_DESCRIPTOR_BYTES = 16 * 1024
     private val VERSION = Regex("^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$")
     private val RELEASE_TAG = Regex("^android-v\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$")
@@ -41,7 +48,26 @@ internal object AppUpdatePolicy {
         val releaseTag = json.optString("releaseTag")
         if (!VERSION.matches(version) || versionCode <= 0 || !RELEASE_TAG.matches(releaseTag)) return null
         if (releaseTag != "android-v$version") return null
-        return AppUpdateInfo(version = version, versionCode = versionCode, releaseTag = releaseTag)
+        val files = json.optJSONObject("files") ?: return null
+        val compatibilityUrl = apkUrl(files.optString("compatibility")) ?: return null
+        val irohUrl = apkUrl(files.optString("iroh")) ?: return null
+        return AppUpdateInfo(
+            version = version,
+            versionCode = versionCode,
+            releaseTag = releaseTag,
+            compatibilityUrl = compatibilityUrl,
+            irohUrl = irohUrl,
+        )
+    }
+
+    /** Accept only an absolute HTTPS APK URL on the release origin. */
+    private fun apkUrl(value: String): String? {
+        if (value.isEmpty()) return null
+        val uri = runCatching { java.net.URI(value) }.getOrNull() ?: return null
+        if (uri.scheme != "https" || uri.host != DOWNLOAD_ORIGIN) return null
+        if (uri.rawUserInfo != null || uri.rawFragment != null) return null
+        if (!uri.path.orEmpty().endsWith(".apk")) return null
+        return value
     }
 
     /** Fetch the descriptor bytes. Callers must run this off the main thread. */

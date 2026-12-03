@@ -3031,11 +3031,12 @@ class MainActivity : Activity() {
     private var updateCheckInFlight = false
 
     /**
-     * Ask GitHub for the published App descriptor without involving a paired gateway.
+     * Ask the release bucket for the published App descriptor without involving a
+     * paired gateway.
      *
-     * The descriptor is the same public file the plugin ships, so the check keeps working
-     * when the paired computer is offline; a failed request reports retryable failure and
-     * never blocks the device list.
+     * The descriptor lives in the public downloads bucket, so the check keeps working
+     * when the paired computer is offline; a failed request reports retryable failure
+     * and never blocks the device list.
      */
     private fun checkForAppUpdate() {
         if (updateCheckInFlight) return
@@ -3111,8 +3112,8 @@ class MainActivity : Activity() {
         // Stay on the same build lane: a full (iroh) install must not update into the
         // compatibility APK and vice versa, or an ABI the device needs could disappear.
         val irohFull = runCatching { IrohNative.loadIfAvailable() }.getOrDefault(false)
-        val asset = AppUpdateInstaller.apkAssetName(published.version, irohFull)
-        val apkUrl = AppUpdateInstaller.apkUrl(published.releaseTag, asset)
+        val apkUrl = published.apkUrl(irohFull)
+        val asset = apkUrl.substringAfterLast('/')
         updateDownloadInFlight = true
         updateDownloadCancel.set(false)
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -6817,7 +6818,7 @@ class MainActivity : Activity() {
         const val PAGE_READY_POLL_MS = 250L
         const val LAN_CONNECTION_BUDGET_MS = 30_000L
         const val REMOTE_CONNECTION_BUDGET_MS = 60_000L
-        const val APP_RELEASES_URL = "https://github.com/saya-ch/dsh-mobile/releases/latest"
+        const val APP_RELEASES_URL = "https://github.com/Viin-zx/dsh-mobile/releases"
         val RECOVERY_DELAYS_MS = longArrayOf(0L, 1_000L, 3_000L, 8_000L)
         val MIME_TYPE = Regex("^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+*-]+$")
         val UNSAFE_FILENAME = Regex("[\\\\/:*?\"<>|\\p{Cc}]")

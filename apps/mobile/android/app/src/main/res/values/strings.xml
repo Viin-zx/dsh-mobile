@@ -216,7 +216,7 @@
     <string name="update_open_settings">Open settings</string>
     <string name="update_installing">Download complete — opening the installer…</string>
     <string name="update_check_failed">Update check failed</string>
-    <string name="update_check_failed_message">Could not reach GitHub to read the latest App version. Check the network and try again.</string>
+    <string name="update_check_failed_message">Could not reach the download server to read the latest App version. Check the network and try again.</string>
     <string name="icon_settings_failed">Could not change the app icon. Please try again.</string>
     <string name="scan_zoom_in">Zoom in</string>
     <string name="scan_zoom_out">Zoom out</string>
