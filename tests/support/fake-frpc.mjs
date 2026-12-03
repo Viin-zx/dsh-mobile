@@ -30,10 +30,28 @@ if (!Number.isSafeInteger(adminPort) || adminPort < 1) {
 
 const status = typeof meta.status === 'string' ? meta.status : 'running'
 const reloadStatus = Number.isSafeInteger(meta.reloadStatus) ? meta.reloadStatus : 200
+// Tests rewrite status in the meta file to exercise status transitions. Each
+// read is recorded so a test can wait for a poll instead of sleeping.
+const statusLog = `${meta.log}.status`
+function currentStatus() {
+  let current = status
+  try {
+    const fresh = JSON.parse(readFileSync(metaPath, 'utf8'))
+    if (typeof fresh.status === 'string') current = fresh.status
+  } catch {
+    // Fall back to the startup status while the test rewrites the file.
+  }
+  try {
+    appendFileSync(statusLog, `${current}\n`)
+  } catch {
+    // A failed log write must not change the served status.
+  }
+  return current
+}
 const server = createServer((request, response) => {
   if (request.url === '/api/status') {
     response.setHeader('content-type', 'application/json')
-    response.end(JSON.stringify({ https: [{ name: 'desktop', status }] }))
+    response.end(JSON.stringify({ https: [{ name: 'desktop', status: currentStatus() }] }))
     return
   }
   if (request.url === '/api/reload') {

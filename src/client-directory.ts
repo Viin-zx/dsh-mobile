@@ -42,6 +42,7 @@ export interface DirectoryStatusPage {
 const PHASE_MESSAGE_KEYS: Readonly<Record<string, string>> = Object.freeze({
   'disabled': 'directoryPhaseDisabled',
   'waiting-account': 'directoryPhaseWaitingAccount',
+  'waiting-gateway': 'directoryPhaseWaitingGateway',
   'registering': 'directoryPhaseRegistering',
   'relay-connecting': 'directoryPhaseRelayConnecting',
   'online': 'directoryPhaseOnline',

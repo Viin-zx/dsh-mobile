@@ -1530,9 +1530,21 @@ describe('account directory admin routes', () => {
 
   it('serves status, rename, re-add, and leave-account against the backend', async () => {
     const backend = await directoryWireBackend()
+    // The directory only reports while the pinned-TLS listener is up, so this
+    // case needs a real provided-TLS gateway rather than the disabled fixture.
+    const tlsDirectory = await mkdtemp(join(tmpdir(), 'dsh-mobile-directory-plugin-'))
+    temporaryDirectories.push(tlsDirectory)
+    const chain = createTestTlsChain()
+    const certFile = join(tlsDirectory, 'server.pem')
+    const keyFile = join(tlsDirectory, 'server-key.pem')
+    await writeFile(certFile, chain.leafCert + chain.intermediateCert)
+    await writeFile(keyFile, chain.leafKey)
     const mounted = await mount(
-      false, 3080,
-      { directory: { deviceName: 'Studio', heartbeatIntervalMs: 60_000, requireApproval: true } },
+      true, 3080,
+      {
+        tls: { mode: 'provided', certFile, keyFile },
+        directory: { deviceName: 'Studio', heartbeatIntervalMs: 60_000, requireApproval: true },
+      },
       () => undefined, [], false, false, false, false, true, undefined,
       directoryAccountStub(backend.baseUrl),
     )

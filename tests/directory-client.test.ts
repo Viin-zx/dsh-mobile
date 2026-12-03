@@ -90,6 +90,60 @@ describe('directory client', () => {
     expect(() => normalizeDirectoryBaseUrl('https://mio.test?x=1')).toThrow(/without credentials/)
   })
 
+  it('parses relay token when the backend issues one', async () => {
+    const backend = await startBackend((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(envelope({
+        deviceId: 'device-1',
+        serverTime: 1_763_000_000_000,
+        relay: { ...RELAY, authToken: 'shared-token' },
+      }))
+    })
+    const client = new DirectoryClient({ baseUrl: backend.baseUrl })
+    const result = await client.register({ token: 'at-secret' }, REGISTER_BODY)
+    expect(result.relay.authToken).toBe('shared-token')
+  })
+
+  it('treats an explicit null relay token as absent', async () => {
+    const backend = await startBackend((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(envelope({
+        deviceId: 'device-1',
+        serverTime: 1_763_000_000_000,
+        relay: { ...RELAY, authToken: null },
+      }))
+    })
+    const client = new DirectoryClient({ baseUrl: backend.baseUrl })
+    const result = await client.register({ token: 'at-secret' }, REGISTER_BODY)
+    expect(result.relay.authToken).toBeUndefined()
+  })
+
+  it('reads the relay endpoint token with a bearer-authorized GET', async () => {
+    const backend = await startBackend((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(envelope({ token: 'endpoint-token' }))
+    })
+    const client = new DirectoryClient({ baseUrl: backend.baseUrl })
+    await expect(client.relayEndpointToken({ token: 'at-secret' })).resolves.toBe('endpoint-token')
+
+    expect(backend.requests).toHaveLength(1)
+    expect(backend.requests[0]?.method).toBe('GET')
+    expect(backend.requests[0]?.url).toBe('/mio/client/v1/mobile/relay-endpoint-token')
+    expect(backend.requests[0]?.headers.authorization).toBe('Bearer at-secret')
+    expect(backend.requests[0]?.headers['content-type']).toBeUndefined()
+    expect(backend.requests[0]?.headers['x-device-id']).toBeUndefined()
+  })
+
+  it('rejects a relay endpoint token response without a token', async () => {
+    const backend = await startBackend((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(envelope({}))
+    })
+    const client = new DirectoryClient({ baseUrl: backend.baseUrl })
+    const failure = await rejection(client.relayEndpointToken({ token: 'at-secret' }))
+    expect(failure.code).toBe('PROTOCOL')
+  })
+
   it('registers with the bearer token and device headers and parses relay facts', async () => {
     const backend = await startBackend((_request, response) => {
       response.writeHead(200, { 'content-type': 'application/json' })
@@ -99,6 +153,7 @@ describe('directory client', () => {
     const result = await client.register({ token: 'at-secret' }, REGISTER_BODY)
 
     expect(result.relay).toEqual(RELAY)
+    expect(result.relay.authToken).toBeUndefined()
     expect(backend.requests).toHaveLength(1)
     expect(backend.requests[0]?.method).toBe('POST')
     expect(backend.requests[0]?.url).toBe('/mio/client/v1/mobile/devices/register')
@@ -106,6 +161,42 @@ describe('directory client', () => {
     expect(backend.requests[0]?.headers['x-client']).toBe('mauwork-desktop')
     expect(backend.requests[0]?.headers['x-device-id']).toBe('device-1')
     expect(backend.requests[0]?.body).toEqual(REGISTER_BODY)
+  })
+
+  it('accepts a success envelope whose errorCode is explicitly null', async () => {
+    const backend = await startBackend((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({
+        code: 200,
+        msg: '',
+        data: { deviceId: 'device-1', serverTime: 1_763_000_000_000, relay: RELAY },
+        errorCode: null,
+        traceId: 't-1',
+      }))
+    })
+    const client = new DirectoryClient({ baseUrl: backend.baseUrl })
+    const result = await client.register({ token: 'at-secret' }, REGISTER_BODY)
+
+    expect(result.relay).toEqual(RELAY)
+  })
+
+  it('accepts explicit null account and relay for an unknown device', async () => {
+    const backend = await startBackend((_request, response) => {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({
+        code: 200,
+        msg: '',
+        data: { known: false, serverTime: 1_763_000_000_000, account: null, relay: null, pendingActions: [] },
+        errorCode: null,
+        traceId: 't-1',
+      }))
+    })
+    const client = new DirectoryClient({ baseUrl: backend.baseUrl })
+    const result = await client.heartbeat({ token: 'at' }, {
+      deviceId: 'device-1', origins: [], clientVersion: '0.8.16', tlsFingerprint: '',
+    })
+
+    expect(result).toEqual({ known: false, serverTime: 1_763_000_000_000, pendingActions: [] })
   })
 
   it('reports an unknown device without relay facts and defaults pendingActions', async () => {

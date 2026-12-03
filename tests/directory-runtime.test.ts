@@ -1,8 +1,9 @@
 import { createHash, generateKeyPairSync, sign, X509Certificate } from 'node:crypto'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createServer, type IncomingMessage } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resolveDirectoryConfig, type ResolvedDirectoryConfig } from '../src/directory/config.js'
 import type { HostAccountSnapshot, HostCredentialRecord, HostCredentials } from '../src/directory/host-seams.js'
@@ -10,6 +11,7 @@ import { startDirectoryRuntime } from '../src/directory/runtime.js'
 import { parseDirectoryState } from '../src/directory/store.js'
 import { createTestTlsChain } from './tls-fixtures.js'
 
+const FAKE_FRPC = fileURLToPath(new URL('./support/fake-frpc.mjs', import.meta.url))
 const roots: string[] = []
 
 async function root(): Promise<string> {
@@ -29,11 +31,13 @@ function directoryConfig(overrides: Parameters<typeof resolveDirectoryConfig>[0]
 }
 
 interface WireRequest {
+  readonly method: string
   readonly path: string
+  readonly headers: IncomingMessage['headers']
   readonly body: Record<string, unknown>
 }
 
-async function wireServer(options: { now?: () => number, pairPublicKey?: string } = {}) {
+async function wireServer(options: { now?: () => number, pairPublicKey?: string, relayTokenStatus?: number } = {}) {
   const requests: WireRequest[] = []
   const now = options.now ?? (() => 1_763_000_000_000)
   const relay = {
@@ -48,8 +52,18 @@ async function wireServer(options: { now?: () => number, pairPublicKey?: string 
     request.on('data', chunk => { body += chunk })
     request.on('end', () => {
       const parsed = body === '' ? {} : JSON.parse(body) as Record<string, unknown>
-      requests.push({ path: request.url ?? '', body: parsed })
+      requests.push({ method: request.method ?? '', path: request.url ?? '', headers: request.headers, body: parsed })
       response.setHeader('content-type', 'application/json')
+      if (request.method === 'GET' && request.url === '/mio/client/v1/mobile/relay-endpoint-token') {
+        const status = options.relayTokenStatus ?? 200
+        response.statusCode = status
+        if (status === 200) {
+          response.end(JSON.stringify({ code: 200, msg: '', data: { token: 'endpoint-token' } }))
+        } else {
+          response.end(JSON.stringify({ code: status, msg: 'no route', data: null, errorCode: 'dev/not-found' }))
+        }
+        return
+      }
       if (request.url === '/mio/client/v1/mobile/devices/register') {
         response.end(JSON.stringify({
           code: 200, msg: '', data: { deviceId: parsed.deviceId, serverTime: now(), relay },
@@ -88,8 +102,9 @@ function accountStub() {
   const control = {
     signedIn: true,
     baseUrl: '',
+    token: 'at-1',
     async getBusinessSession() {
-      return control.signedIn ? { token: 'at-1' } : null
+      return control.signedIn ? { token: control.token } : null
     },
     getBusinessBaseUrl() {
       return control.baseUrl
@@ -199,6 +214,147 @@ describe('directory runtime', () => {
       await wire.close()
     }
   })
+
+  it('fetches the relay endpoint token once and writes it into the frpc configuration', async () => {
+    const home = await root()
+    const wire = await wireServer()
+    const account = accountStub()
+    account.control.baseUrl = wire.baseUrl
+    const captured = logger()
+    const frpcDirectory = join(home, 'frpc')
+    await mkdir(frpcDirectory, { recursive: true })
+    const metaPath = join(frpcDirectory, 'meta.json')
+    await writeFile(metaPath, JSON.stringify({ log: join(frpcDirectory, 'runs.jsonl'), status: 'running' }))
+    try {
+      const runtime = await startDirectoryRuntime(
+        { get: name => name === 'mioAccount' ? account.control : name === 'credentials' ? memoryCredentials().credentials : undefined },
+        {
+          stateFile: join(home, 'mobile-access', 'state.json'),
+          config: directoryConfig(),
+          clientVersion: '0.8.16',
+          platform: 'win32',
+          logger: captured.log,
+          relay: {
+            frpcBinary: process.execPath,
+            command: [process.execPath, FAKE_FRPC, metaPath],
+            localTarget: () => ({ host: '127.0.0.1', port: 3443 }),
+          },
+        },
+      )
+      if (runtime === undefined) throw new Error('expected a runtime')
+      await runtime.ready
+
+      const tokenRequests = (): WireRequest[] =>
+        wire.requests.filter(entry => entry.path === '/mio/client/v1/mobile/relay-endpoint-token')
+      await vi.waitFor(() => { expect(tokenRequests()).toHaveLength(1) })
+      expect(tokenRequests()[0]).toMatchObject({ method: 'GET', headers: { authorization: 'Bearer at-1' } })
+      await vi.waitFor(async () => {
+        expect(await readFile(join(home, 'mobile-access', 'relay', 'frpc.toml'), 'utf8')).toContain('token = "endpoint-token"')
+      })
+
+      // The next heartbeat renews the same lease; the token is reused instead
+      // of asking the backend again for every registration tick.
+      account.deliver({ status: 'signed-in' })
+      await vi.waitFor(() => { expect(runtime.status().lastHeartbeatAt).not.toBeNull() })
+      expect(tokenRequests()).toHaveLength(1)
+
+      await runtime.stop()
+    } finally {
+      await wire.close()
+    }
+  }, 45_000)
+
+  it('keeps token authentication off when the backend has no relay endpoint token', async () => {
+    const home = await root()
+    const wire = await wireServer({ relayTokenStatus: 404 })
+    const account = accountStub()
+    account.control.baseUrl = wire.baseUrl
+    const captured = logger()
+    const frpcDirectory = join(home, 'frpc')
+    await mkdir(frpcDirectory, { recursive: true })
+    const metaPath = join(frpcDirectory, 'meta.json')
+    await writeFile(metaPath, JSON.stringify({ log: join(frpcDirectory, 'runs.jsonl'), status: 'running' }))
+    try {
+      const runtime = await startDirectoryRuntime(
+        { get: name => name === 'mioAccount' ? account.control : name === 'credentials' ? memoryCredentials().credentials : undefined },
+        {
+          stateFile: join(home, 'mobile-access', 'state.json'),
+          config: directoryConfig(),
+          clientVersion: '0.8.16',
+          platform: 'win32',
+          logger: captured.log,
+          relay: {
+            frpcBinary: process.execPath,
+            command: [process.execPath, FAKE_FRPC, metaPath],
+            localTarget: () => ({ host: '127.0.0.1', port: 3443 }),
+          },
+        },
+      )
+      if (runtime === undefined) throw new Error('expected a runtime')
+      await runtime.ready
+
+      const tokenRequests = (): WireRequest[] =>
+        wire.requests.filter(entry => entry.path === '/mio/client/v1/mobile/relay-endpoint-token')
+      await vi.waitFor(async () => {
+        expect(await readFile(join(home, 'mobile-access', 'relay', 'frpc.toml'), 'utf8')).not.toContain('[auth]')
+      })
+      expect(tokenRequests()).toHaveLength(1)
+
+      // The absent answer is cached for this session: heartbeats do not retry it.
+      account.deliver({ status: 'signed-in' })
+      await vi.waitFor(() => { expect(runtime.status().lastHeartbeatAt).not.toBeNull() })
+      expect(tokenRequests()).toHaveLength(1)
+
+      await runtime.stop()
+    } finally {
+      await wire.close()
+    }
+  }, 45_000)
+
+  it('refetches the relay endpoint token after the account session changes', async () => {
+    const home = await root()
+    const wire = await wireServer()
+    const account = accountStub()
+    account.control.baseUrl = wire.baseUrl
+    const captured = logger()
+    const frpcDirectory = join(home, 'frpc')
+    await mkdir(frpcDirectory, { recursive: true })
+    const metaPath = join(frpcDirectory, 'meta.json')
+    await writeFile(metaPath, JSON.stringify({ log: join(frpcDirectory, 'runs.jsonl'), status: 'running' }))
+    try {
+      const runtime = await startDirectoryRuntime(
+        { get: name => name === 'mioAccount' ? account.control : name === 'credentials' ? memoryCredentials().credentials : undefined },
+        {
+          stateFile: join(home, 'mobile-access', 'state.json'),
+          config: directoryConfig(),
+          clientVersion: '0.8.16',
+          platform: 'win32',
+          logger: captured.log,
+          relay: {
+            frpcBinary: process.execPath,
+            command: [process.execPath, FAKE_FRPC, metaPath],
+            localTarget: () => ({ host: '127.0.0.1', port: 3443 }),
+          },
+        },
+      )
+      if (runtime === undefined) throw new Error('expected a runtime')
+      await runtime.ready
+
+      const tokenRequests = (): WireRequest[] =>
+        wire.requests.filter(entry => entry.path === '/mio/client/v1/mobile/relay-endpoint-token')
+      await vi.waitFor(() => { expect(tokenRequests()).toHaveLength(1) })
+      expect(tokenRequests()[0]?.headers.authorization).toBe('Bearer at-1')
+
+      account.control.token = 'at-2'
+      account.deliver({ status: 'signed-in' })
+      await vi.waitFor(() => { expect(tokenRequests()).toHaveLength(2) })
+      expect(tokenRequests()[1]?.headers.authorization).toBe('Bearer at-2')
+
+      await runtime.stop()
+    } finally {
+      await wire.close()
+    }
+  }, 45_000)
 
   it('waits for sign-in and starts registering after the watch fires', async () => {
     const home = await root()

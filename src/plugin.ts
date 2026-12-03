@@ -1256,6 +1256,11 @@ export async function apply(ctx: Context, config: PluginConfig): Promise<void> {
           warn: message => { logger.warn('%s', message) },
         },
         gateway: {
+          ready: () => {
+            const active = lanGateway
+            // A TLS-disabled listener cannot present the certificate phones pin.
+            return active !== undefined && active.config.tls.mode === 'provided'
+          },
           lanPort: () => {
             try {
               return lanGateway?.address().port

@@ -280,6 +280,15 @@ describe('desktop Mobile Access footer', () => {
     expect(rail.button.getAttribute('aria-expanded')).toBe('false')
   })
 
+  it('keeps the LAN view mounted in the panel so local network setup is reachable', () => {
+    const footer = installFooter()
+    const { button } = footer.mount(true)
+    button.dispatchEvent(new Event('click'))
+    const lanSetup = footer.document.querySelector('.dsh-mobile-control__lan-setup')
+    expect(lanSetup, 'the LAN view is not mounted in the control panel').not.toBeNull()
+    expect(lanSetup?.parent?.hidden, 'the LAN view is not the default page').toBe(false)
+  })
+
   it('registers the desktop footer on a private LAN address', () => {
     const footer = installFooter('zh-CN', '192.168.50.23')
     expect(footer.injectSlot.mock.calls.map(([name]) => name)).toEqual(['settings.general.item', 'sidebar.footer.action'])

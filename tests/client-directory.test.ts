@@ -7,8 +7,8 @@ const LOCALES: readonly MobileControlLocale[] = ['en', 'it', 'zh']
 /** Every key the 「手机连接」 page paints. */
 const PAGE_KEYS = [
   'phoneLinkEntry', 'openPhoneLink', 'phoneLinkTitle', 'directoryIntro', 'directoryRequireApproval',
-  'directoryPhaseDisabled', 'directoryPhaseWaitingAccount', 'directoryPhaseRegistering',
-  'directoryPhaseRelayConnecting', 'directoryPhaseOnline', 'directoryPhaseBackoff',
+  'directoryPhaseDisabled', 'directoryPhaseWaitingAccount', 'directoryPhaseWaitingGateway',
+  'directoryPhaseRegistering', 'directoryPhaseRelayConnecting', 'directoryPhaseOnline', 'directoryPhaseBackoff',
   'directoryPhaseRemoved', 'directoryPhaseBlocked', 'directoryPhaseUnknown', 'directoryReason',
   'directoryDeviceName', 'directorySubdomain', 'directoryPublicUrl', 'directoryRelay',
   'directoryRelayConnected', 'directoryRelayDisconnected', 'directoryOrigins',
@@ -23,7 +23,7 @@ const PAGE_KEYS = [
 ] as const
 
 /** Phases the registrar publishes; each needs its own sentence. */
-const PHASES = ['disabled', 'waiting-account', 'registering', 'relay-connecting', 'online', 'backoff', 'removed', 'blocked'] as const
+const PHASES = ['disabled', 'waiting-account', 'waiting-gateway', 'registering', 'relay-connecting', 'online', 'backoff', 'removed', 'blocked'] as const
 
 function messages(locale: MobileControlLocale): Readonly<Record<string, string>> {
   return MOBILE_CONTROL_MESSAGES[locale] as Readonly<Record<string, string>>
@@ -138,6 +138,7 @@ describe('phone-link copy', () => {
     expect(keys).toEqual([
       'directoryPhaseDisabled',
       'directoryPhaseWaitingAccount',
+      'directoryPhaseWaitingGateway',
       'directoryPhaseRegistering',
       'directoryPhaseRelayConnecting',
       'directoryPhaseOnline',

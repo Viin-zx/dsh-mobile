@@ -25,6 +25,8 @@ export interface DirectoryRelay {
   readonly endpoint: string
   readonly lease: string
   readonly leaseExpiresAt: number
+  /** frps client token for relays that enable token authentication. */
+  readonly authToken?: string | undefined
 }
 
 /** Body of `POST /mobile/devices/register`. */
@@ -91,6 +93,7 @@ const relaySchema = z.object({
   endpoint: z.string().min(1).max(2048),
   lease: z.string().min(1),
   leaseExpiresAt: z.number(),
+  authToken: z.string().min(1).max(4096).nullish().transform(value => value ?? undefined),
 })
 
 const registerResponseSchema = z.object({
@@ -102,8 +105,9 @@ const registerResponseSchema = z.object({
 const heartbeatResponseSchema = z.object({
   known: z.boolean(),
   serverTime: z.number(),
-  account: z.string().optional(),
-  relay: relaySchema.optional(),
+  // The backend sends explicit nulls for absent facts on an unknown device.
+  account: z.string().nullish().transform(value => value ?? undefined),
+  relay: relaySchema.nullish().transform(value => value ?? undefined),
   pendingActions: z.array(z.unknown()).optional(),
 })
 
@@ -111,8 +115,12 @@ const envelopeSchema = z.object({
   code: z.number(),
   msg: z.string().nullish(),
   data: z.unknown(),
-  errorCode: z.string().optional(),
+  errorCode: z.string().nullish(),
   traceId: z.string().optional(),
+})
+
+const relayEndpointTokenSchema = z.object({
+  token: z.string().min(1).max(4096),
 })
 
 /** Options for {@link DirectoryClient}. */
@@ -218,6 +226,22 @@ export class DirectoryClient implements DirectoryApi {
   }
 
   /**
+   * Read the frps client token this account's relay connections authenticate with.
+   *
+   * @param session - bearer credential from the Host account seam.
+   * @param signal - caller cancellation.
+   * @returns the token; callers must keep it out of logs and user-visible text.
+   */
+  async relayEndpointToken(session: DirectorySession, signal?: AbortSignal): Promise<string> {
+    const result = await this.request('/mobile/relay-endpoint-token', relayEndpointTokenSchema, {
+      method: 'GET',
+      session,
+      ...signal === undefined ? {} : { signal },
+    })
+    return result.token
+  }
+
+  /**
    * Delete this computer from the account directory.
    *
    * @param session - bearer credential from the Host account seam.
@@ -268,10 +292,10 @@ export class DirectoryClient implements DirectoryApi {
     path: string,
     schema: z.ZodType<T>,
     request: {
-      readonly method: 'POST'
+      readonly method: 'GET' | 'POST'
       readonly session: DirectorySession
-      readonly body: unknown
-      readonly deviceId: string
+      readonly body?: unknown
+      readonly deviceId?: string
       readonly signal?: AbortSignal
     },
   ): Promise<T> {
@@ -286,12 +310,12 @@ export class DirectoryClient implements DirectoryApi {
         method: request.method,
         headers: {
           accept: 'application/json',
-          'content-type': 'application/json',
+          ...request.body === undefined ? {} : { 'content-type': 'application/json' },
           authorization: `Bearer ${request.session.token}`,
           'x-client': 'mauwork-desktop',
-          'x-device-id': request.deviceId,
+          ...request.deviceId === undefined ? {} : { 'x-device-id': request.deviceId },
         },
-        body: JSON.stringify(request.body),
+        ...request.body === undefined ? {} : { body: JSON.stringify(request.body) },
         signal,
       })
     } catch (error) {

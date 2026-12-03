@@ -19,10 +19,14 @@ import type { DirectoryState, DirectoryStore } from './store.js'
  */
 const USABLE_ACCOUNT_STATUSES = new Set(['active', 'READY'])
 
-/** Phases documented in the plan, plus `blocked` for an inactive backend account. */
+/**
+ * Phases documented in the plan, plus `blocked` for an inactive backend account
+ * and `waiting-gateway` while the local listener cannot accept connections.
+ */
 export type DirectoryPhase =
   | 'disabled'
   | 'waiting-account'
+  | 'waiting-gateway'
   | 'registering'
   | 'relay-connecting'
   | 'online'
@@ -82,6 +86,14 @@ export interface DirectoryRegistrarOptions {
   readonly heartbeatIntervalMs: number
   /** Collects LAN/relay origins; failures are treated as "no addresses". */
   readonly addresses?: () => Promise<DirectoryAddressReport>
+  /**
+   * Reports whether the local listener can accept connections.
+   *
+   * While it returns `false` the registrar keeps the relay suspended and sends
+   * no register or heartbeat, so the account directory never advertises this
+   * computer with a missing listener address or certificate fingerprint.
+   */
+  readonly gatewayReady?: () => boolean
   /** Optional override for a stored device name. */
   readonly deviceName?: string
   /** Clock, injectable for tests. */
@@ -100,6 +112,7 @@ export interface DirectoryRegistrarOptions {
 }
 
 const ACCOUNT_RECHECK_MS = 15_000
+const GATEWAY_RECHECK_MS = 2_000
 
 /**
  * Retry delay for one consecutive failure.
@@ -313,6 +326,10 @@ export class DirectoryRegistrar {
       this.schedule(ACCOUNT_RECHECK_MS)
       return
     }
+    if (this.options.gatewayReady?.() === false) {
+      await this.waitForGateway()
+      return
+    }
     const addresses = await this.collectAddresses()
     if (this.stopped) return
     // A replaced credential record changes the advertised key, and a rename is
@@ -412,6 +429,23 @@ export class DirectoryRegistrar {
       this.lastAddresses = empty
     }
     return this.lastAddresses
+  }
+
+  /**
+   * Pause reporting while the local listener is absent.
+   *
+   * The relay targets the same listener, so it is suspended rather than left
+   * bonding a tunnel to nothing; a full registration follows once the listener
+   * returns because the stored lease may have expired meanwhile.
+   */
+  private async waitForGateway(): Promise<void> {
+    const entering = this.phase !== 'waiting-gateway'
+    this.lastAddresses = { origins: [], tlsFingerprint: '' }
+    this.relayConnected = false
+    this.needsRegistration = true
+    this.setPhase('waiting-gateway', 'lan-listener-down')
+    if (entering) await this.stopRelay()
+    this.schedule(GATEWAY_RECHECK_MS)
   }
 
   private async deliverRelay(relay: DirectoryRelay): Promise<void> {

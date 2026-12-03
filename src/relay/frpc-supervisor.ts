@@ -26,8 +26,6 @@ export interface FrpcSupervisorOptions {
   readonly logFile: string
   /** Current local gateway target, or `undefined` while it is not listening. */
   readonly localTarget: () => { readonly host: string; readonly port: number } | undefined
-  /** frps client token; omitted when the relay disables token authentication. */
-  readonly authToken?: string
   /** Receives every connection-state transition. */
   readonly onConnected?: (connected: boolean) => void
   /** Diagnostics sink; never receives the lease or other credentials. */
@@ -38,7 +36,7 @@ export interface FrpcSupervisorOptions {
   readonly restartBaseMs?: number
   /** Restart delay cap; defaults to 30 seconds. */
   readonly restartMaxMs?: number
-  /** How long a process may stay unconnected before it is replaced; defaults to 60 seconds. */
+  /** How long a process may stay continuously unconnected before it is replaced; defaults to 60 seconds. */
   readonly stallMs?: number
 }
 
@@ -80,8 +78,11 @@ export class FrpcSupervisor {
   private child: ChildProcess | undefined
   private adminPort: number | undefined
   private connected = false
+  /** False while suspended or stopped; guards the awaits inside {@link start}. */
+  private wanted = false
   private attempt = 0
-  private startedAt = 0
+  /** When the current process was first observed not running, or `undefined` while it is running. */
+  private unhealthySince: number | undefined
   private pollTimer: ReturnType<typeof setInterval> | undefined
   private restartTimer: ReturnType<typeof setTimeout> | undefined
   private starting = false
@@ -102,6 +103,7 @@ export class FrpcSupervisor {
   async update(relay: DirectoryRelay, deviceId: string): Promise<void> {
     this.facts = { relay, deviceId }
     if (this.stopped) return
+    this.wanted = true
     if (this.child !== undefined && this.adminPort !== undefined) {
       const adminPort = this.adminPort
       if (await this.writeConfig(adminPort)) await this.reload(adminPort)
@@ -124,6 +126,7 @@ export class FrpcSupervisor {
    */
   async suspend(): Promise<void> {
     if (this.stopped) return
+    this.wanted = false
     this.clearPoll()
     this.clearRestart()
     await this.killChild()
@@ -138,14 +141,17 @@ export class FrpcSupervisor {
   }
 
   private async start(): Promise<void> {
-    if (this.stopped || this.starting || this.facts === undefined) return
+    if (this.stopped || !this.wanted || this.starting || this.facts === undefined) return
     this.starting = true
     try {
       const adminPort = await allocateLoopbackPort()
+      if (!this.wanted) return
       if (!await this.writeConfig(adminPort)) {
         this.scheduleRestart()
         return
       }
+      // A sweep can win either await; spawning then would escape the stop path.
+      if (!this.wanted) return
       const [command, ...prefix] = this.options.command
       const child = spawn(command, [...prefix, '-c', this.options.configPath], {
         stdio: ['ignore', 'ignore', 'pipe'],
@@ -153,7 +159,7 @@ export class FrpcSupervisor {
       })
       this.child = child
       this.adminPort = adminPort
-      this.startedAt = Date.now()
+      this.unhealthySince = Date.now()
       child.once('error', error => {
         this.options.onError?.(error, 'spawn')
         this.handleExit(child)
@@ -177,6 +183,7 @@ export class FrpcSupervisor {
     if (this.child !== child) return
     this.child = undefined
     this.adminPort = undefined
+    this.unhealthySince = undefined
     this.clearPoll()
     this.setConnected(false)
     if (!this.stopped) this.scheduleRestart()
@@ -204,12 +211,14 @@ export class FrpcSupervisor {
     }
     if (this.child !== child) return
     if (state === 'running') {
+      this.unhealthySince = undefined
       this.attempt = 0
       this.setConnected(true)
       return
     }
     this.setConnected(false)
-    const stalled = Date.now() - this.startedAt >= (this.options.stallMs ?? 60_000)
+    this.unhealthySince ??= Date.now()
+    const stalled = Date.now() - this.unhealthySince >= (this.options.stallMs ?? 60_000)
     if (state === 'error' || stalled) {
       this.options.onError?.(
         new Error(state === 'error' ? 'frpc reported a proxy error' : 'frpc stayed unconnected past the stall window'),
@@ -249,6 +258,7 @@ export class FrpcSupervisor {
     const child = this.child
     this.child = undefined
     this.adminPort = undefined
+    this.unhealthySince = undefined
     this.clearPoll()
     if (child === undefined) return
     child.removeAllListeners()
@@ -267,7 +277,7 @@ export class FrpcSupervisor {
   }
 
   private scheduleRestart(): void {
-    if (this.stopped || this.restartTimer !== undefined) return
+    if (this.stopped || !this.wanted || this.restartTimer !== undefined) return
     const base = this.options.restartBaseMs ?? 1_000
     const cap = this.options.restartMaxMs ?? 30_000
     const delay = Math.min(cap, base * 2 ** Math.min(this.attempt, 5))
@@ -315,6 +325,7 @@ export class FrpcSupervisor {
       this.options.onError?.(new Error('relay public URL is not an HTTPS origin'), 'public-url')
       return false
     }
+    const authToken = facts.relay.authToken
     const text = renderFrpcConfig({
       serverAddr: control.host,
       serverPort: control.port,
@@ -326,7 +337,7 @@ export class FrpcSupervisor {
       lease: facts.relay.lease,
       adminPort,
       logFile: this.options.logFile,
-      ...this.options.authToken === undefined ? {} : { authToken: this.options.authToken },
+      ...authToken === undefined ? {} : { authToken },
     })
     const temporary = `${this.options.configPath}.${String(process.pid)}.${randomUUID()}.tmp`
     try {

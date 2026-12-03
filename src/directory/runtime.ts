@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path'
 import { FrpcSupervisor } from '../relay/frpc-supervisor.js'
 import { ApprovalQueue, type ApprovalOutcome } from './approvals.js'
 import type { ResolvedDirectoryConfig } from './config.js'
-import { DirectoryClient, type DirectoryRelay } from './directory-client.js'
+import { DirectoryClient, DirectoryRequestError, type DirectoryRelay } from './directory-client.js'
 import { resolveHostAccount, resolveHostCredentials } from './host-seams.js'
 import { KnownPhoneStore } from './known-phones.js'
 import { NonceStore } from './nonce-store.js'
@@ -39,6 +39,13 @@ export interface DirectoryGatewayOptions {
   readonly lanPort: () => number | undefined
   /** PEM leaf path of the listener, or `undefined` when TLS is disabled. */
   readonly certFile: () => string | undefined
+  /**
+   * Whether the listener exists and can serve pinned-TLS connections.
+   *
+   * While this is `false` the directory stays quiet instead of registering an
+   * address that phones cannot verify; omitting it keeps reporting ungated.
+   */
+  readonly ready?: () => boolean
   /**
    * Issues one device credential through the gateway's pairing write path.
    *
@@ -86,8 +93,6 @@ export interface DirectoryRelayOptions {
   readonly command?: readonly [string, ...string[]]
   /** Current local gateway target, or `undefined` while it is not listening. */
   readonly localTarget: () => { readonly host: string; readonly port: number } | undefined
-  /** frps client token; omitted when the relay disables token authentication. */
-  readonly authToken?: string
 }
 
 /** Options for {@link startDirectoryRuntime}. */
@@ -189,13 +194,40 @@ export async function startDirectoryRuntime(
     configPath: join(relayDirectory, 'frpc.toml'),
     logFile: join(relayDirectory, 'frpc.log'),
     localTarget: options.relay.localTarget,
-    ...options.relay.authToken === undefined ? {} : { authToken: options.relay.authToken },
     onConnected: connected => {
       options.logger.info(`relay connection is ${connected ? 'up' : 'down'}`)
       registrar?.setRelayConnected(connected)
     },
     onError: (error, context) => options.logger.warn(`relay ${context}: ${describeError(error)}`),
   })
+  // The token is account-scoped and stays in memory for the session it was
+  // issued to; a replaced session (sign-in, refresh, account switch) refetches.
+  let relayToken: { readonly sessionToken: string, readonly token: string | undefined } | undefined
+  const relayAuthToken = async (): Promise<string | undefined> => {
+    if (supervisor === undefined) return undefined
+    let session: { readonly token: string } | null
+    try {
+      session = await account.getBusinessSession()
+    } catch (error) {
+      options.logger.warn(`relay token: ${describeError(error)}`)
+      return undefined
+    }
+    if (session === null) return undefined
+    if (relayToken?.sessionToken === session.token) return relayToken.token
+    try {
+      const token = await client.relayEndpointToken({ token: session.token })
+      relayToken = { sessionToken: session.token, token }
+      return token
+    } catch (error) {
+      // A backend that disables relay token authentication documents 404 here.
+      if (error instanceof DirectoryRequestError && error.options.httpStatus === 404) {
+        relayToken = { sessionToken: session.token, token: undefined }
+        return undefined
+      }
+      options.logger.warn(`relay token: ${describeError(error)}`)
+      return undefined
+    }
+  }
   try {
     registrar = new DirectoryRegistrar({
       store,
@@ -209,13 +241,16 @@ export async function startDirectoryRuntime(
       clientVersion: options.clientVersion,
       heartbeatIntervalMs: options.config.heartbeatIntervalMs,
       ...addresses === undefined ? {} : { addresses },
+      ...options.gateway?.ready === undefined ? {} : { gatewayReady: options.gateway.ready },
       ...options.config.deviceName === undefined ? {} : { deviceName: options.config.deviceName },
       onServerTime: serverTime => { clockOffsetMs = serverTime - Date.now() },
       onError: (error, context) => options.logger.warn(`directory ${context}: ${describeError(error)}`),
-      onRelayFacts: (relay: DirectoryRelay, deviceId: string) => {
+      onRelayFacts: async (relay: DirectoryRelay, deviceId: string) => {
         const accepted = relayOrigin(relay.publicUrl)
         if (accepted !== undefined) options.gateway?.acceptRelayOrigin?.(accepted.url)
-        return supervisor?.update(relay, deviceId)
+        if (supervisor === undefined) return
+        const token = relay.authToken ?? await relayAuthToken()
+        return supervisor.update(token === undefined ? relay : { ...relay, authToken: token }, deviceId)
       },
       ...supervisor === undefined ? {} : { onRelayStopped: () => supervisor.suspend() },
     })

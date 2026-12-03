@@ -210,6 +210,7 @@ function relayOf(facts: RelayFacts): DirectoryRelay {
     endpoint: facts.endpoint,
     lease: facts.lease,
     leaseExpiresAt: facts.leaseExpiresAt,
+    authToken: AUTH_TOKEN,
   }
 }
 
@@ -333,7 +334,6 @@ describe.skipIf(!live)('relay supervisor against real frps/frpc', () => {
       configPath: join(home, 'relay', 'frpc.toml'),
       logFile: join(home, 'relay', 'frpc.log'),
       localTarget: () => ({ host: '127.0.0.1', port: originPort }),
-      authToken: AUTH_TOKEN,
       pollIntervalMs: 300,
       restartBaseMs: 300,
       restartMaxMs: 2_000,

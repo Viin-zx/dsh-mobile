@@ -105,6 +105,7 @@ async function harness(options: {
   heartbeatIntervalMs?: number
   relayPublicKey?: string
   home?: string
+  gatewayReady?: () => boolean
 } = {}): Promise<Harness> {
   const home = options.home ?? await mkdtemp(join(tmpdir(), 'mauwork-registrar-'))
   roots.push(home)
@@ -136,6 +137,7 @@ async function harness(options: {
       origins: [{ url: 'https://192.168.1.23:3443', kind: 'lan' as const, stable: false }],
       tlsFingerprint: 'sha256:ab',
     })),
+    ...options.gatewayReady === undefined ? {} : { gatewayReady: options.gatewayReady },
     onRelayFacts: (relay) => { relayFacts.push(relay) },
     onRelayStopped: () => { state.stops += 1 },
   })
@@ -203,6 +205,66 @@ describe('directory registrar', () => {
     expect(test.calls.heartbeat[0]?.deviceId).toBe('device-1')
     expect(test.registrar.status()).toMatchObject({ phase: 'online', lastHeartbeatAt: NOW })
     expect(test.scheduler.delays()).toEqual([30_000])
+  })
+
+  it('stays quiet while the local listener is down and registers when it returns', async () => {
+    let ready = false
+    const test = await harness({ gatewayReady: () => ready })
+    test.registerResults.push(registerResult())
+    await test.registrar.start()
+
+    expect(test.calls.register).toHaveLength(0)
+    expect(test.registrar.status()).toMatchObject({
+      phase: 'waiting-gateway',
+      reason: 'lan-listener-down',
+      origins: [],
+      tlsFingerprint: '',
+      relayConnected: false,
+    })
+    expect(test.relayStops).toBe(1)
+    expect(test.scheduler.delays()).toEqual([2_000])
+
+    // The next gate check keeps waiting without suspending the relay again.
+    await test.scheduler.fire()
+    await test.registrar.whenIdle()
+    expect(test.relayStops).toBe(1)
+    expect(test.calls.register).toHaveLength(0)
+    expect(test.scheduler.delays()).toEqual([2_000])
+
+    ready = true
+    await test.scheduler.fire()
+    await test.registrar.whenIdle()
+    expect(test.calls.register).toHaveLength(1)
+    expect(test.calls.register[0]?.tlsFingerprint).toBe('sha256:ab')
+    expect(test.registrar.status().phase).toBe('relay-connecting')
+  })
+
+  it('stops heartbeating when the listener disappears after going online', async () => {
+    let ready = true
+    const test = await harness({ gatewayReady: () => ready })
+    test.registerResults.push(registerResult(), registerResult())
+    await test.registrar.start()
+    test.registrar.setRelayConnected(true)
+    expect(test.registrar.status().phase).toBe('online')
+
+    ready = false
+    await test.scheduler.fire()
+    await test.registrar.whenIdle()
+    expect(test.calls.heartbeat).toHaveLength(0)
+    expect(test.registrar.status()).toMatchObject({
+      phase: 'waiting-gateway',
+      origins: [],
+      tlsFingerprint: '',
+      relayConnected: false,
+    })
+    expect(test.relayStops).toBe(1)
+
+    ready = true
+    await test.scheduler.fire()
+    await test.registrar.whenIdle()
+    // A returning listener re-registers because the stored lease may have expired.
+    expect(test.calls.register).toHaveLength(2)
+    expect(test.calls.heartbeat).toHaveLength(0)
   })
 
   it('stays stopped after the backend removed the device', async () => {
