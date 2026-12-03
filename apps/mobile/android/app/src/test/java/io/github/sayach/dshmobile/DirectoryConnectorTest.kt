@@ -354,6 +354,26 @@ class DirectoryConnectorTest {
     }
 
     @Test
+    fun aComputerWithoutAReportedFingerprintIsTemporarilyUnavailable() {
+        val failure = assertThrows(DirectoryConnectFailure::class.java) {
+            connect(newConnector(FakePairingTransport(), FakeRenewer()), computer = computer(fingerprint = ""))
+        }
+
+        assertEquals(DirectoryConnectFailureKind.SERVER, failure.kind)
+        assertTrue(ticketRequests.isEmpty())
+    }
+
+    @Test
+    fun aMalformedFingerprintIsStillAnIdentityMismatch() {
+        val failure = assertThrows(DirectoryConnectFailure::class.java) {
+            connect(newConnector(FakePairingTransport(), FakeRenewer()), computer = computer(fingerprint = "not-a-sha256"))
+        }
+
+        assertEquals(DirectoryConnectFailureKind.IDENTITY_MISMATCH, failure.kind)
+        assertTrue(ticketRequests.isEmpty())
+    }
+
+    @Test
     fun aBackendOfflineTicketKeepsTheLastSeenAge() {
         val failure = assertThrows(DirectoryConnectFailure::class.java) {
             connect(
@@ -578,6 +598,7 @@ class DirectoryConnectorTest {
         deviceId: String = DEVICE_ID,
         online: Boolean = true,
         origins: List<DirectoryOrigin> = listOf(DirectoryOrigin("https://10.0.0.5", "lan", true)),
+        fingerprint: String = FINGERPRINT,
     ) = DirectoryComputer(
         deviceId = deviceId,
         name = "Desk",
@@ -585,7 +606,7 @@ class DirectoryConnectorTest {
         online = online,
         lastSeenAt = LAST_SEEN,
         clientVersion = "0.1.0",
-        tlsFingerprint = FINGERPRINT,
+        tlsFingerprint = fingerprint,
         relayPublicUrl = null,
         relaySubdomain = null,
         origins = origins,

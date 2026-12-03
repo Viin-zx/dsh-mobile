@@ -80,6 +80,21 @@ class AccountSessionStoreTest {
     }
 
     @Test
+    fun legacyJsonNullProfileTextIsNormalizedOnRead() {
+        val preferences = AccountTestPreferences()
+        val encryption = AccountTestEncryption()
+        val legacy = encryption.encrypt("t\n42\nnull\nnull", "mauwork_account_v1", allowNewKey = true)
+        preferences.strings["session"] = legacy.payload
+        preferences.strings["sessionIv"] = legacy.iv
+        val store = AccountSessionStore(preferences, encryption)
+
+        val user = store.load()?.user
+
+        assertEquals("", user?.maskedPhone)
+        assertEquals("", user?.nickname)
+    }
+
+    @Test
     fun clearingTheSlotOnlyRemovesTheAccountToken() {
         val store = AccountSessionStore(AccountTestPreferences(), AccountTestEncryption())
         store.save(session)

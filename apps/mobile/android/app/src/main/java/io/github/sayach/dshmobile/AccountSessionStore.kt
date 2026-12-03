@@ -74,7 +74,12 @@ internal class AccountSessionStore(
         if (fields.size != 4 || token.isEmpty() || token.length > 4_096 || userId.isEmpty()) null
         else AccountSession(
             accessToken = token,
-            user = AccountUser(userId = userId, maskedPhone = fields[2], nickname = fields[3]),
+            user = AccountUser(
+                userId = userId,
+                // Earlier builds stored the JSON-null artifact; normalize on read too.
+                maskedPhone = accountProfileText(fields[2]),
+                nickname = accountProfileText(fields[3]),
+            ),
         )
     } catch (_: Exception) {
         null

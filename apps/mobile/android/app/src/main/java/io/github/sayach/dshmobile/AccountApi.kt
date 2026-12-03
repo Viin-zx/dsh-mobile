@@ -89,7 +89,8 @@ internal fun parseAccountEnvelope(text: String): AccountEnvelope? {
         code = code,
         message = root.optString("msg", ""),
         data = data as? JSONObject,
-        errorCode = root.optString("errorCode", "").takeIf { it.isNotEmpty() },
+        // JSON null arrives as the literal "null" through optString; treat it as absent.
+        errorCode = root.optString("errorCode", "").takeIf { it.isNotEmpty() && it != "null" },
     )
 }
 
@@ -132,6 +133,18 @@ internal fun parseAccountSession(data: JSONObject?): AccountSession? {
 }
 
 /**
+ * Normalize optional profile text.
+ *
+ * `JSONObject.optString` renders a JSON null as the literal "null", so the sign-in
+ * screen would otherwise display that word as the user's nickname.
+ *
+ * @param raw - value read through `optString`.
+ * @returns trimmed text, or an empty string for null and blank placeholders.
+ */
+internal fun accountProfileText(raw: String): String =
+    raw.trim().takeIf { it.isNotEmpty() && it != "null" }.orEmpty()
+
+/**
  * Decode one user projection.
  *
  * @param user - user object from a login or `/users/me` payload.
@@ -147,8 +160,8 @@ internal fun parseAccountUser(user: JSONObject?): AccountUser? {
     if (userId.isEmpty()) return null
     return AccountUser(
         userId = userId,
-        maskedPhone = user.optString("maskedPhone", ""),
-        nickname = user.optString("nickname", ""),
+        maskedPhone = accountProfileText(user.optString("maskedPhone", "")),
+        nickname = accountProfileText(user.optString("nickname", "")),
     )
 }
 

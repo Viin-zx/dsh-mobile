@@ -273,7 +273,11 @@ class ConnectionCancellationWiringTest {
         assertTrue(start.contains("connectionCancellationAction = onCancelled"))
         assertTrue(start.contains("returnToOwner?.invoke(reason)"))
         val browser = method(source, "showBrowser")
-        assertTrue(browser.contains("connectionCancellationAction = { showConnectionCenter() }"))
+        assertTrue(
+            browser.contains(
+                "connectionCancellationAction = { if (directorySession != null) showMyComputers() else showConnectionCenter() }",
+            ),
+        )
         assertTrue(browser.indexOf("connectionCancellationAction =") < browser.indexOf("destroyWebView()"))
         assertTrue(method(source, "finishConnectionAttempt").contains("connectionCancellationAction = null"))
         assertTrue(method(source, "withdrawConnectionAttempt").contains("connectionCancellationAction = null"))

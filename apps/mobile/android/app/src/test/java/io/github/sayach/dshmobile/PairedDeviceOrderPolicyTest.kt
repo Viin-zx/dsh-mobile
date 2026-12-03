@@ -124,16 +124,6 @@ class PairedDeviceOrderPolicyTest {
         }
     }
 
-    @Test
-    fun manualOrderingAndConnectionUpdatesKeepStartupSelectionIndependent() {
-        val manual = PairedDeviceOrderPolicy.moveToTop(rows, laptop.key)
-        assertSame(laptop, manual.first())
-        assertSame(hk, ConnectionRestorePolicy.selectStartupDevice(manual, null, null, 10_000))
-        assertSame(tencent, ConnectionRestorePolicy.selectStartupDevice(manual, tencent.key, null, 10_000))
-        val lastUsed = manual.map { if (it.key == laptop.key) it.copy(lastConnectedAt = 20_000) else it }
-        assertEquals(laptop.key, ConnectionRestorePolicy.selectStartupDevice(lastUsed, null, null, 30_000)?.key)
-    }
-
     private fun names(rows: List<PairedDeviceRecord>): List<String> = rows.map { it.displayName }
 
     private fun device(instanceCharacter: String, name: String, lastConnectedAt: Long?) = PairedDeviceRecord(

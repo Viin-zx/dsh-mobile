@@ -50,7 +50,6 @@ class SameHostSwitchWiringTest {
         assertFalse(save.contains("PREFERENCE_LAST_DEVICE_KEY"))
         val activate = method(text, "activatePairedDevice")
         assertTrue(activate.contains("activeDeviceKey = record.key"))
-        assertTrue(activate.contains("PREFERENCE_LAST_DEVICE_KEY, record.key"))
         assertTrue(activate.contains("originPreference(record.mode), record.origin.serialized"))
     }
 

@@ -201,7 +201,7 @@ async function checkAndroid() {
   for (const marker of ['POST_NOTIFICATIONS', 'TASK_NOTIFICATION_PERMISSION_REQUEST', 'ACTION_APP_NOTIFICATION_SETTINGS']) {
     if (!mainActivity.includes(marker)) fail(`Android task-reminder permission UI is missing ${marker}`)
   }
-  for (const marker of ['showDeviceList', 'PairedDeviceStore', 'setOnLongClickListener', 'PREFERENCE_LAUNCH_BEHAVIOR', 'device_status_revoked', 'confirmDeleteDevice']) {
+  for (const marker of ['showAccountHome', 'showDeviceList', 'PairedDeviceStore', 'setOnLongClickListener', 'device_status_revoked', 'confirmDeleteDevice']) {
     if (!mainActivity.includes(marker)) fail(`Android paired-device management is missing ${marker}`)
   }
   if (!nativeBridgePolicy.includes('TASK_NOTIFICATION_CHANNEL_ID')

@@ -72,8 +72,9 @@ internal interface DirectoryPairingTransport {
  *
  * A stored token is renewed first on its exact origin. A 401 drops that token and
  * falls through to pairing; a TLS failure aborts the whole attempt because the
- * computer's identity is no longer the one the backend reported. The 8-second
- * address budget excludes the operator wait and the backend ticket call.
+ * computer's identity is no longer the one the backend reported. A computer that
+ * has not reported any fingerprint yet is reported as temporarily unavailable.
+ * The 8-second address budget excludes the operator wait and the backend ticket call.
  */
 internal class DirectoryConnector(
     private val requestTicket: (accountToken: String, hostDeviceId: String, phoneName: String, phonePublicKey: String) -> PairTicket,
@@ -114,8 +115,6 @@ internal class DirectoryConnector(
         isCancelled: () -> Boolean,
         onEvent: (DirectoryConnectEvent) -> Unit,
     ): DirectoryConnection {
-        val fingerprint = DirectoryConnectPolicy.fingerprint(computer.tlsFingerprint)
-            ?: fail(DirectoryConnectFailureKind.IDENTITY_MISMATCH)
         val candidates = DirectoryConnectPolicy.candidates(computer.origins, wifiIpv4)
         if (candidates.isEmpty()) {
             fail(
@@ -123,6 +122,13 @@ internal class DirectoryConnector(
                 computer.lastSeenAt,
             )
         }
+        // An empty value means the computer has not reported a listener certificate
+        // yet; that is a temporarily unavailable computer, not a substituted identity.
+        val fingerprint = DirectoryConnectPolicy.fingerprint(computer.tlsFingerprint)
+            ?: fail(
+                if (computer.tlsFingerprint.isBlank()) DirectoryConnectFailureKind.SERVER
+                else DirectoryConnectFailureKind.IDENTITY_MISMATCH,
+            )
         val record = store.load().firstOrNull { it.hostDeviceId == computer.deviceId }
         var budget = DirectoryConnectPolicy.TOTAL_TIMEOUT_MS
         var ticket: PairTicket? = null

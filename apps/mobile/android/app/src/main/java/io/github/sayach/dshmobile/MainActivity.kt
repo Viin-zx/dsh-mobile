@@ -349,20 +349,12 @@ class MainActivity : Activity() {
             ) { handleBack() }
         }
 
-        val restoredMode = AccessMode.parse(savedInstanceState?.getString(STATE_ACCESS_MODE))
-        accessMode = restoredMode ?: AccessMode.LAN
+        accessMode = AccessMode.parse(savedInstanceState?.getString(STATE_ACCESS_MODE)) ?: AccessMode.LAN
         // A palette change recreates the Activity; land back on the screen that offered it.
-        // A cold start has no saved state, so a marker left by a killed process can never
-        // take precedence over the normal launch path and its automatic recovery.
+        // Every other start lands on the account home: sign-in, or this account's computers.
         val reopenSettings = savedInstanceState != null && intent.getBooleanExtra(EXTRA_REOPEN_SETTINGS, false)
         if (reopenSettings) intent.removeExtra(EXTRA_REOPEN_SETTINGS)
-        when {
-            reopenSettings -> showSettings(animate = false)
-            savedInstanceState?.getBoolean(STATE_SHOWING_SETUP) == true -> showConnectionCenter()
-            else -> restoreColdStartConnection(
-                restoredMode ?: AccessMode.parse(preferences.getString(PREFERENCE_LAST_ACCESS_MODE, null)),
-            )
-        }
+        if (reopenSettings) showSettings(animate = false) else showAccountHome()
     }
 
     /**
@@ -398,7 +390,6 @@ class MainActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt(STATE_NEXT_FILE_CHOOSER_CODE, webFileChooserRequestCodes.nextCode())
-        outState.putBoolean(STATE_SHOWING_SETUP, showingSetup)
         outState.putString(STATE_ACCESS_MODE, accessMode.name)
         (nativeBridge?.saveState() ?: restoredNativeBridgeState)?.let { outState.putBundle(STATE_NATIVE_BRIDGE, it) }
         deferredBridgeResult?.let { result ->
@@ -700,9 +691,6 @@ class MainActivity : Activity() {
         expiresAt = expiresAt,
         caCertificate = caCertificate,
     )
-
-    private fun launchBehavior(): LaunchBehavior =
-        LaunchBehavior.parse(preferences.getString(PREFERENCE_LAUNCH_BEHAVIOR, null)) ?: LaunchBehavior.DIRECT_DSH
 
     private fun credentialStore(mode: AccessMode = accessMode): DeviceCredentialStore = when (mode) {
         AccessMode.LAN -> lanCredentialStore
@@ -1041,56 +1029,40 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun restoreColdStartConnection(preferredMode: AccessMode?) {
-        val devices = pairedDeviceStore.load()
-        if (legacyStorageUnavailable || pairedDeviceStore.storageUnavailable) {
-            showConnectionCenter()
-            showCredentialStorageFailure()
-            return
-        }
-        if (devices.isEmpty() || launchBehavior() == LaunchBehavior.DEVICE_LIST) {
-            showConnectionCenter()
-            return
-        }
-        val preferred = ConnectionRestorePolicy.selectStartupDevice(
-            devices = devices,
-            savedKey = preferences.getString(PREFERENCE_LAST_DEVICE_KEY, null),
-            preferredMode = preferredMode,
-            now = System.currentTimeMillis(),
-        )
-        if (preferred == null) {
-            showDeviceList()
-            return
-        }
-        val startup = if (automaticSameHost()) SameHostSwitchPolicy.candidate(preferred, devices,
-            if (sameHostMonitor.hasWifi()) AccessMode.LAN else AccessMode.REMOTE, System.currentTimeMillis()) ?: preferred else preferred
-        activeDeviceKey = startup.key
-        restoreStartupDevice(startup)
-    }
-
-    private fun restoreStartupDevice(device: PairedDeviceRecord) {
-        // Direct startup should not flash the device list. Keep a small native
-        // loading surface while the most recently used device is renewed.
-        showRestoringTrust()
-        activeDeviceKey = device.key
-        restoreTrustedDevice(
-            preferredOrigin = device.origin,
-            credential = device.credential(),
-            mode = device.mode,
-            generation = beginRestoreAttempt(),
-            deviceKey = device.key,
-        ) { disposition ->
-            if (trySameHostFallback(device, disposition) { showDeviceList() }) return@restoreTrustedDevice
-            if (disposition == RestoreFailureDisposition.RETRY_TRANSIENT) {
-                if (!scheduleAutomaticRecovery() && !isFinishing && !isDestroyed) {
-                    showDeviceList()
-                    deviceListStatus?.setText(R.string.background_restore_failed)
-                }
-            } else if (!isFinishing && !isDestroyed) {
-                showDeviceList()
-                deviceListStatus?.setText(R.string.background_restore_failed)
+    /**
+     * Account-first home: the sign-in form when signed out, otherwise this account's
+     * computer list. Paired-device pages are now a settings entry used for debugging.
+     */
+    private fun showAccountHome() {
+        accountSession = when (val read = withCredentialStorage { accountStore.read() }) {
+            null -> return
+            is CredentialRead.Loaded -> read.value
+            CredentialRead.Absent -> null
+            CredentialRead.Unreadable -> {
+                // Keep an unreadable slot intact: the login form cannot overwrite it, so
+                // the toast is the only honest state until the keystore recovers.
+                showCredentialStorageFailure()
+                null
             }
         }
+        if (accountSession == null) showAccountLogin() else showMyComputers()
+    }
+
+    /** Replace the browser or a debug page with an account page and abandon its connection. */
+    private fun enterAccountScreen() {
+        withdrawConnectionAttempt()
+        stopDeviceListRefresh()
+        invalidateRestoreAttempts()
+        invalidatePairingAttempts()
+        showingSetup = true
+        setupBackAction = null
+        deviceListVisible = false
+        deviceListStatus = null
+        gatewayOrigin = null
+        retryUrl = null
+        destroyWebView()
+        cancelAutomaticRecovery()
+        failureDialog?.dismiss()
     }
 
     private fun showConnectionCenter() {
@@ -1105,7 +1077,7 @@ class MainActivity : Activity() {
         invalidateRestoreAttempts()
         invalidatePairingAttempts()
         showingSetup = true
-        setupBackAction = null
+        setupBackAction = ::showSettings
         gatewayOrigin = null
         retryUrl = null
         destroyWebView()
@@ -1114,22 +1086,15 @@ class MainActivity : Activity() {
         deviceListVisible = true
         deviceStatusViews.clear()
 
-        val screen = createSetupScreen(R.string.paired_devices_title, R.string.paired_devices_description, depth = 0)
+        val screen = createSetupScreen(
+            R.string.paired_devices_title,
+            R.string.paired_devices_description,
+            back = ::showSettings,
+            depth = 2,
+        )
         deviceListStatus = screen.subtitle?.apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        screen.header.addView(
-            toolbarIconButton(R.drawable.ic_person, R.string.account_settings_title).apply {
-                setOnClickListener { openAccount() }
-            },
-            LinearLayout.LayoutParams(dp(48), dp(48)),
-        )
-        screen.header.addView(
-            toolbarIconButton(R.drawable.ic_settings, R.string.device_list_settings).apply {
-                setOnClickListener { showSettings() }
-            },
-            LinearLayout.LayoutParams(dp(48), dp(48)),
-        )
         val devices = pairedDeviceStore.load()
         if (devices.isEmpty()) {
             // First-use empty state: a compact illustration, the reason the list is
@@ -1222,18 +1187,16 @@ class MainActivity : Activity() {
     private fun showSettings(animate: Boolean = true) {
         deviceListStatus = null
         deviceListVisible = false
+        showingSetup = true
         stopDeviceListRefresh()
         val screen = createSetupScreen(
             R.string.device_list_settings,
-            back = ::showDeviceList,
+            back = ::showMyComputers,
             depth = 1,
             animate = animate,
         )
-        setupBackAction = ::showDeviceList
+        setupBackAction = ::showMyComputers
 
-        val launchValue = getString(
-            if (launchBehavior() == LaunchBehavior.DEVICE_LIST) R.string.launch_device_list else R.string.launch_direct_dsh,
-        )
         val iconValue = getString(iconShortLabelResource(currentAppIcon()))
         val sameHostValue = getString(
             when (sameHostMode()) {
@@ -1256,7 +1219,9 @@ class MainActivity : Activity() {
                 rightMargin = dp(UiTokens.gapLg)
             },
         )
-        accountGroup.addView(settingsRow(R.drawable.ic_person, R.string.account_settings_title) { openAccount() })
+        accountGroup.addView(
+            settingsRow(R.drawable.ic_person, R.string.account_settings_title) { openAccount(back = ::showSettings) },
+        )
         accountDivider()
         accountGroup.addView(settingsRow(R.drawable.ic_qr_scan, R.string.my_computers_scan) { openScanner() })
         accountDivider()
@@ -1276,8 +1241,6 @@ class MainActivity : Activity() {
                 rightMargin = dp(UiTokens.gapLg)
             },
         )
-        group.addView(settingsRow(R.drawable.ic_launch, R.string.launch_settings, launchValue) { showLaunchSettings() })
-        divider()
         group.addView(
             settingsRow(R.drawable.ic_brightness, R.string.theme_title, getString(themeLabelResource(themeMode()))) {
                 showThemeSettings()
@@ -1301,6 +1264,16 @@ class MainActivity : Activity() {
         )
         screen.content.addView(group, fullWidth().apply { topMargin = dp(UiTokens.gapLg) })
 
+        // The account list is the product path; direct pairing stays reachable for debugging.
+        val debugGroup = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassSurface(R.color.app_card_fill, UiTokens.cardRadius)
+        }
+        debugGroup.addView(
+            settingsRow(R.drawable.ic_computer, R.string.settings_debug_devices) { showDeviceList() },
+        )
+        screen.content.addView(debugGroup, fullWidth().apply { topMargin = dp(UiTokens.gapLg) })
+
         // Destructive and rare, so it sits apart from the switches that are used often.
         val dangerGroup = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1322,7 +1295,7 @@ class MainActivity : Activity() {
     }
 
     /** Account entry point: signed-in users land on the summary, others on the sign-in form. */
-    private fun openAccount() {
+    private fun openAccount(back: () -> Unit = ::showMyComputers) {
         if (isFinishing || isDestroyed) return
         accountSession = when (val read = withCredentialStorage { accountStore.read() }) {
             null -> return
@@ -1333,7 +1306,7 @@ class MainActivity : Activity() {
                 return
             }
         }
-        if (accountSession == null) showAccountLogin() else showAccountSettings()
+        if (accountSession == null) showAccountLogin() else showAccountSettings(back)
     }
 
     /** Leaving an account screen drops its timers before the next screen claims the content area. */
@@ -1420,16 +1393,12 @@ class MainActivity : Activity() {
         notice: CharSequence? = null,
     ) {
         dismissAccountScreens()
-        deviceListVisible = false
-        deviceListStatus = null
-        stopDeviceListRefresh()
+        enterAccountScreen()
         val screen = createSetupScreen(
             R.string.account_login_title,
             R.string.account_login_intro,
-            back = ::showDeviceList,
-            depth = 1,
+            depth = 0,
         )
-        setupBackAction = ::showDeviceList
         val generation = accountScreenGeneration
         var challenge: SmsChallenge? = null
 
@@ -1509,7 +1478,7 @@ class MainActivity : Activity() {
                     }
                     if (withCredentialStorage { accountStore.save(session); session } == null) return@runOnUiThread
                     accountSession = session
-                    showAccountSettings()
+                    showMyComputers()
                 }
             }
         }
@@ -1611,17 +1580,15 @@ class MainActivity : Activity() {
         sendCode?.setOnClickListener { requestCode() }
     }
 
-    private fun showAccountSettings() {
+    private fun showAccountSettings(back: () -> Unit = ::showMyComputers) {
         dismissAccountScreens()
         val session = accountSession ?: run {
             showAccountLogin()
             return
         }
-        deviceListVisible = false
-        deviceListStatus = null
-        stopDeviceListRefresh()
-        val screen = createSetupScreen(R.string.account_settings_title, back = ::showDeviceList, depth = 1)
-        setupBackAction = ::showDeviceList
+        enterAccountScreen()
+        val screen = createSetupScreen(R.string.account_settings_title, back = back, depth = 1)
+        setupBackAction = back
 
         val user = session.user
         val identity = when {
@@ -1638,13 +1605,6 @@ class MainActivity : Activity() {
             },
             fullWidth().apply { topMargin = dp(UiTokens.gapSm) },
         )
-
-        val group = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = glassSurface(R.color.app_card_fill, UiTokens.cardRadius)
-        }
-        group.addView(settingsRow(R.drawable.ic_computer, R.string.my_computers_title) { showMyComputers() })
-        screen.content.addView(group, fullWidth().apply { topMargin = dp(UiTokens.gapLg) })
 
         val status = statusLine()
         val signOutGroup = LinearLayout(this).apply {
@@ -1699,11 +1659,8 @@ class MainActivity : Activity() {
             showAccountLogin()
             return
         }
-        deviceListVisible = false
-        deviceListStatus = null
-        stopDeviceListRefresh()
-        val screen = createSetupScreen(R.string.my_computers_title, back = ::showAccountSettings, depth = 2)
-        setupBackAction = ::showAccountSettings
+        enterAccountScreen()
+        val screen = createSetupScreen(R.string.my_computers_title, depth = 0)
         myComputersVisible = true
         myComputersStatusOwnedByDirectory = false
         myComputersStatusError = false
@@ -1714,6 +1671,18 @@ class MainActivity : Activity() {
         screen.header.addView(
             toolbarIconButton(R.drawable.ic_refresh, R.string.my_computers_refresh).apply {
                 setOnClickListener { loadMyComputers(manual = true) }
+            },
+            LinearLayout.LayoutParams(dp(48), dp(48)),
+        )
+        screen.header.addView(
+            toolbarIconButton(R.drawable.ic_person, R.string.account_settings_title).apply {
+                setOnClickListener { openAccount() }
+            },
+            LinearLayout.LayoutParams(dp(48), dp(48)),
+        )
+        screen.header.addView(
+            toolbarIconButton(R.drawable.ic_settings, R.string.device_list_settings).apply {
+                setOnClickListener { showSettings() }
             },
             LinearLayout.LayoutParams(dp(48), dp(48)),
         )
@@ -2268,7 +2237,8 @@ class MainActivity : Activity() {
         preferences.edit().clear().apply()
         CookieManager.getInstance().removeAllCookies {
             CookieManager.getInstance().flush()
-            if (!isFinishing && !isDestroyed) runOnUiThread { showConnectionCenter() }
+            // The account slot is separate, so a reset lands on the signed-in home.
+            if (!isFinishing && !isDestroyed) runOnUiThread { showAccountHome() }
         }
     }
 
@@ -3238,21 +3208,6 @@ class MainActivity : Activity() {
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
-    }
-
-    private fun showLaunchSettings() {
-        val selected = if (launchBehavior() == LaunchBehavior.DEVICE_LIST) 1 else 0
-        showChoiceSheet(
-            getString(R.string.launch_settings),
-            listOf(getString(R.string.launch_direct_dsh), getString(R.string.launch_device_list)),
-            selected,
-        ) { which ->
-            preferences.edit().putString(
-                PREFERENCE_LAUNCH_BEHAVIOR,
-                if (which == 1) LaunchBehavior.DEVICE_LIST.name else LaunchBehavior.DIRECT_DSH.name,
-            ).apply()
-            Toast.makeText(this, R.string.launch_setting_saved, Toast.LENGTH_SHORT).show()
-        }
     }
 
     /** Flip the launcher icon between the DSH whale mascot and the official whale marks. */
@@ -4797,7 +4752,6 @@ class MainActivity : Activity() {
     private fun activatePairedDevice(record: PairedDeviceRecord) {
         activeDeviceKey = record.key
         preferences.edit()
-            .putString(PREFERENCE_LAST_DEVICE_KEY, record.key)
             .putLong(lastConnectedPreference(record.mode), record.lastConnectedAt ?: System.currentTimeMillis())
             .putString(originPreference(record.mode), record.origin.serialized)
             .apply()
@@ -5860,9 +5814,17 @@ class MainActivity : Activity() {
     private fun handleRendererGone(browser: WebView) {
         if (webView !== browser || isFinishing || isDestroyed) return
         invalidateRestoreAttempts()
+        val directoryOpen = directorySession != null
         val decision = rendererRecoveryDecision(rendererCrashTimes, SystemClock.elapsedRealtime())
         rendererCrashTimes = decision.recentCrashes
         destroyWebView(rendererGone = true)
+        if (directoryOpen) {
+            // The directory session cannot be renewed blindly after its page is gone;
+            // the account list is the only place that can re-list and re-ticket.
+            showMyComputers()
+            toastError(R.string.webview_renderer_failed)
+            return
+        }
         if (!decision.retry) {
             showDeviceList()
             deviceListStatus?.let { showStatus(it, R.string.webview_renderer_failed, error = true) }
@@ -5918,7 +5880,7 @@ class MainActivity : Activity() {
         }
         if (pendingConnection == null) startConnectionAttempt(accessMode)
         // The pairing form no longer owns cancellation once it has opened a browser.
-        connectionCancellationAction = { showConnectionCenter() }
+        connectionCancellationAction = { if (directorySession != null) showMyComputers() else showConnectionCenter() }
         restoreConnectionWaitingScreen()
         connectionCancelButton?.setText(R.string.connection_cancel)
         destroyWebView()
@@ -5930,7 +5892,6 @@ class MainActivity : Activity() {
         cancelAutomaticRecovery()
         preferences.edit()
             .putString(originPreference(), origin.serialized)
-            .putString(PREFERENCE_LAST_ACCESS_MODE, accessMode.name)
             .apply()
 
         // Every DSH page and third-party overlay shares the native safe viewport.
@@ -6823,18 +6784,14 @@ class MainActivity : Activity() {
         const val PREFERENCES_NAME = "dsh_mobile"
         const val PREFERENCE_LAN_ORIGIN = "gateway_origin"
         const val PREFERENCE_REMOTE_ORIGIN = "remote_gateway_origin"
-        const val PREFERENCE_LAST_ACCESS_MODE = "last_access_mode"
-        const val PREFERENCE_LAST_DEVICE_KEY = "last_device_key"
         const val PREFERENCE_LAST_CONNECTED_LAN = "last_connected_lan"
         const val PREFERENCE_LAST_CONNECTED_REMOTE = "last_connected_remote"
-        const val PREFERENCE_LAUNCH_BEHAVIOR = "launch_behavior"
         const val PREFERENCE_NEARBY_PERMISSION_LIMITED = "nearby_permission_limited"
         const val PREFERENCE_NOTIFICATION_PERMISSION_REQUESTED = "notification_permission_requested"
         const val PREFERENCE_WEB_CHROME_COLOR = "web_chrome_color"
         const val PREFERENCE_APP_ICON = "app_icon"
         const val EXTRA_REOPEN_SETTINGS = "reopen_settings"
         const val PREFERENCE_PICTURE_IN_PICTURE = "picture_in_picture"
-        const val STATE_SHOWING_SETUP = "showing_setup"
         const val STATE_ACCESS_MODE = "access_mode"
         const val STATE_NATIVE_BRIDGE = "native_bridge"
         const val STATE_DEFERRED_BRIDGE_REQUEST = "deferred_bridge_request"

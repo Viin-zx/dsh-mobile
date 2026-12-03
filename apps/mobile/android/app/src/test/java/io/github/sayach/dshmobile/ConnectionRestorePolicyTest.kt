@@ -5,43 +5,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Verifies paired-device startup selection and trusted-session restore decisions. */
+/** Verifies trusted-session restore decisions for the debug pairing flows. */
 class ConnectionRestorePolicyTest {
     private val now = 1_000L
     private val remoteCredential = credential("b", now + 10_000)
-
-    @Test
-    fun directStartupUsesTheMostRecentlyConnectedDeviceWhenNoKeyIsSaved() {
-        val devices = listOf(
-            pairedDevice("a", AccessMode.LAN, lastConnectedAt = now + 1_000),
-            pairedDevice("b", AccessMode.REMOTE, lastConnectedAt = now + 2_000),
-        )
-
-        val selected = ConnectionRestorePolicy.selectStartupDevice(
-            devices = devices,
-            savedKey = null,
-            preferredMode = AccessMode.LAN,
-            now = now,
-        )
-
-        assertEquals("remote:" + "b".repeat(64), selected?.key)
-    }
-
-    @Test
-    fun directStartupPrefersSavedDeviceAndSkipsRevokedOrChangedRows() {
-        val revoked = pairedDevice("a", AccessMode.LAN, lastConnectedAt = now + 3_000, status = PairedDeviceStatus.REVOKED)
-        val changed = pairedDevice("b", AccessMode.REMOTE, lastConnectedAt = now + 2_000, status = PairedDeviceStatus.ADDRESS_CHANGED)
-        val usable = pairedDevice("c", AccessMode.REMOTE, lastConnectedAt = now + 1_000)
-
-        val selected = ConnectionRestorePolicy.selectStartupDevice(
-            devices = listOf(revoked, changed, usable),
-            savedKey = changed.key,
-            preferredMode = AccessMode.REMOTE,
-            now = now,
-        )
-
-        assertEquals(usable.key, selected?.key)
-    }
 
     @Test
     fun retriesOnlyFailuresThatCanRecoverWithoutUserInput() {
@@ -143,24 +110,5 @@ class ConnectionRestorePolicyTest {
         deviceToken = "A".repeat(43),
         expiresAt = expiresAt,
         caCertificate = null,
-    )
-
-    private fun pairedDevice(
-        instanceCharacter: String,
-        mode: AccessMode,
-        lastConnectedAt: Long,
-        status: PairedDeviceStatus = PairedDeviceStatus.UNKNOWN,
-    ) = PairedDeviceRecord(
-        instanceId = instanceCharacter.repeat(64),
-        deviceId = "c".repeat(32),
-        displayName = "Computer",
-        mode = mode,
-        origin = GatewayOrigin.parse(if (mode == AccessMode.LAN) "https://192.168.1.20:3443" else "https://remote.cpolar.cn")!!,
-        deviceToken = "A".repeat(43),
-        expiresAt = now + 10_000,
-        caCertificate = null,
-        lastConnectedAt = lastConnectedAt,
-        lastReachableAt = null,
-        status = status,
     )
 }

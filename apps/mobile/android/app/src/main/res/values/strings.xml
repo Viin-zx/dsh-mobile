@@ -121,14 +121,11 @@
     <string name="paired_devices_empty">Open Mobile access in DSH on the computer, then scan the pairing code or paste the link.</string>
     <string name="back">Back</string>
     <string name="add_computer">Add computer</string>
-    <string name="launch_settings">Startup behavior</string>
+    <string name="settings_debug_devices">Local pairing (debug)</string>
     <string name="theme_title">Appearance</string>
     <string name="theme_follow_system">Follow system</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
-    <string name="launch_direct_dsh">Open DSH directly</string>
-    <string name="launch_device_list">Show device list</string>
-    <string name="launch_setting_saved">Startup behavior saved.</string>
     <string name="default_lan_device_name">Local computer</string>
     <string name="default_remote_device_name">Remote computer</string>
     <string name="connection_mode_lan">Local network</string>

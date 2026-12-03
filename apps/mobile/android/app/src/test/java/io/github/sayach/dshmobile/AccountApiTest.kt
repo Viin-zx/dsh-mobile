@@ -38,6 +38,17 @@ class AccountApiTest {
     }
 
     @Test
+    fun jsonNullProfileFieldsNeverBecomeTheWordNull() {
+        val session = parseAccountSession(
+            JSONObject("""{"accessToken":"token","user":{"userId":"42","maskedPhone":null,"nickname":null}}"""),
+        )
+
+        assertEquals("", session?.user?.maskedPhone)
+        assertEquals("", session?.user?.nickname)
+        assertEquals("", accountProfileText("  "))
+    }
+
+    @Test
     fun requiresAnSmsRequestIdAndKeepsTheServerRetryDelay() {
         assertEquals(
             SmsChallenge("sms_1", 30),
