@@ -65,8 +65,8 @@ android {
         applicationId = "io.github.sayach.dshmobile"
         minSdk = 29
         targetSdk = 36
-        versionCode = 97
-        versionName = "0.0.1"
+        versionCode = 98
+        versionName = "0.0.2"
         buildConfigField("boolean", "IROH_NATIVE_ENABLED", irohNativeEnabled.toString())
     }
 

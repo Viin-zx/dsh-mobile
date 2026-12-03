@@ -61,6 +61,10 @@ At the time of this release it had no installer, no single-instance guard, and n
 - Restore Mobile on DSH `0.2.3-alpha.2`. The launch URL is read from the public `webserver/entry-url` event, desktop management is admitted through the owner Peer WebServer attaches to the request, and the dedicated page follows DSH’s Remote plugin graph, so its layout and this device’s module exclusions survive the opening baseline, later changes and reconnects. Thanks @chintoleung for [#462](https://github.com/saya-ch/dsh-mobile/pull/462), which also reported the breakage in [#461](https://github.com/saya-ch/dsh-mobile/issues/461).
 - Survive another plugin owning the page transport: the boot manifest is assigned before the transport guard runs, so a conflicting `window.__DSH_TRANSPORT__` (as set by dsh-lan-guard) still throws loudly instead of silently replacing it, but no longer suppresses `__DSH_BOOT__` into a blank failure page. `phone-sim` also reports which rendezvous path discovery knew when a dial fails. Thanks @Anatoly2027 for the [complete reproduction](https://github.com/saya-ch/dsh-mobile/issues/460) that located the guard.
 
+## Android 0.0.2 - 2026-12-03
+
+- **Updates and downloads move to the custom download domain.** Aliyun's default OSS endpoint refuses to serve `.apk` files, so the descriptor and both APK URLs now live on the bucket's bound domain, `https://dl.zrshuiwu.com`. A 0.0.1 install still points at the default endpoint and cannot install in-app updates; update it once from the website.
+
 ## Android 0.0.1 - 2026-12-03
 
 - **Mauwork's first own signing identity.** The App version line restarts at 0.0.1 while `versionCode` keeps increasing (97), so a new name never reorders installs. The release is signed with the new Mauwork key: an App installed from the upstream release has a different signature and must be uninstalled once. Uninstalling clears the local pairing store; after signing in again the account's computers come back, and LAN-only pairings need one new scan.
