@@ -4,14 +4,14 @@
 
 DeepSeek Harness is the display name of this community-maintained Android WebView app. It opens the plugin's authenticated HTTPS page rather than bundling another DSH frontend. The app and mobile browsers receive the same DSH features and computer-side mobile customizations.
 
-The current stable app is **0.8.3** (build 96). The plugin and the app update separately, and **a plugin update usually does not require reinstalling the app**. See the [0.8.3 changes](#083-update).
+The current stable app is **0.0.2** (build 98). The plugin and the app update separately, and **a plugin update usually does not require reinstalling the app**. See the [0.0.2 changes](#002-update).
 
 This APK supports Android 10 or later. iPhone and iPad use the [Safari Home Screen web app and optional Web Push](../../docs/WEB_PUSH.en.md), not this Android package; no native iOS app is distributed.
 
 ## Install and pair
 
 1. Install and enable the plugin using the [project quick start](../../README.en.md#quick-start). Complete LAN setup from the command line or the computer's **Mobile Access** panel.
-2. Install from [GitHub Releases](https://github.com/saya-ch/dsh-mobile/releases/tag/android-v0.8.3). **The compatibility build is fine for normal use**; you only need the full `-iroh.apk` when the computer side has the experimental iroh channel enabled. Either build installs over the old one and keeps your pairings — **do not uninstall the old app or clear its data**, that loses them.
+2. Install from [GitHub Releases](https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.2). **The compatibility build is fine for normal use**; you only need the full `-iroh.apk` when the computer side has the experimental iroh channel enabled. Either build installs over an earlier Mauwork build and keeps its pairings. An App from the upstream release line has a different signature: uninstall it once (signing in again restores its computer list), then install — otherwise **do not uninstall the app or clear its data**, that loses pairings.
 3. On the computer, generate a pairing key/link under **Mobile Access → Local network**, or configure a remote provider and generate its remote pairing QR code. In the app, choose the matching connection mode and scan or paste the link.
 4. Name the computer. The app stores each LAN or remote pairing as its own record. The phone does not need a cpolar, Cloudflare or Tailscale app.
 
@@ -37,6 +37,15 @@ The **Paired computers** list shows names, connection types, addresses, reachabi
 Page zoom changes the whole page and is separate from per-address text preferences. App-only actions are shown only when the native bridge supports them. Native screens follow the Android system language in Simplified Chinese, English or Italian; webpage copy follows DSH's selected locale. DSH does not currently expose Italian.
 
 Deleting a local record removes its saved token and pinned CA, not the computer's authorization or every short-lived WebView cookie. Use **Mobile Access** on the computer to revoke access immediately. A full Android clear-app-data reset removes all pairings and web data and is not a normal reconnection step.
+
+## 0.0.2 update
+
+**Check for updates** reads the release descriptor from `https://mauwork-dl.zrshuiwu.com`, the download bucket's bound domain. Aliyun refuses to serve `.apk` files from the bucket's default endpoint, so 0.0.1 builds cannot complete an in-app update; install 0.0.2 once from the website, and later in-app updates work.
+
+## 0.0.1 update
+
+- **Mauwork signing identity.** The app is signed with the Mauwork release key while the package stays `io.github.sayach.dshmobile` and the version code keeps increasing (97). An App installed from the earlier upstream release line must be uninstalled once; after signing in, the account's computers come back, and LAN-only pairings need one new scan.
+- **The app opens on the account.** Signed in, it goes straight to this account's computers; signed out, it shows the account sign-in. QR pairing remains the fallback.
 
 ## 0.8.3 update
 
@@ -233,10 +242,11 @@ Native builds also include the JVM TLS verifier matching `native/Cargo.lock`, fr
 
 Current-source Debug builds use package `io.github.sayach.dshmobile.debug` with a `-debug` version suffix. They install beside the official App with separate storage and pairings. They do not upgrade or migrate an older unsuffixed Debug installation; preserve that app and its data rather than uninstalling or clearing it to switch packages. Release builds keep `io.github.sayach.dshmobile` and the established signer.
 
-The verified stable release is [Android 0.8.3](https://github.com/saya-ch/dsh-mobile/releases/tag/android-v0.8.3), build 96. The compatibility and full APKs each have a matching `.sha256` asset. Both public downloads retain the established release signer and package `io.github.sayach.dshmobile`. Earlier release history belongs in [CHANGELOG](../../CHANGELOG.md).
+The verified stable release is [Android 0.0.2](https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.2), build 98. The compatibility and full APKs each have a matching `.sha256` asset. Both public downloads use the Mauwork signing identity and package `io.github.sayach.dshmobile`; an App from the earlier upstream line must be uninstalled once before installing. Earlier release history belongs in [CHANGELOG](../../CHANGELOG.md).
 
 ## Acceptance and known limits
 
+- Both public App 0.0.2 APKs were downloaded from the download bucket's bound domain after publication and re-verified: compatibility 2,098,769 B with no native libraries, full 30,230,900 B carrying only the arm64-v8a/x86_64 iroh transport, both signed by `b3cf8f296df3278f41a81b038b1314453c256b2f12477dcbc58c281ebf709d74` at `versionCode 98` / `versionName 0.0.2`, with `.sha256` sidecars matching the OSS copies. The tagged tree passed its local version and signature tests before tagging, and the release workflow's pinned-certificate check passed for both APKs. No on-device install run was made for this build.
 - Both public App 0.8.3 APKs were downloaded and re-verified after publication: compatibility 2,003,905 B with no native libraries, full 30,128,200 B carrying only the arm64-v8a/x86_64 iroh transport, both signed by `f46bbee7dbe47d18f49f95f940e1d368f0b79bd8ad9d15d488337fba51e92e87` at `versionCode 96` / `versionName 0.8.3` with matching `.sha256` assets. The tagged tree passed `npm run verify`, `lintDebug` (0 errors) and 615 Android unit tests. No on-device install run was made for this build.
 - Both public App 0.8.2 APKs were downloaded and re-verified after publication: compatibility 1,975,765 B with no native libraries, full 30,105,416 B carrying only the arm64-v8a/x86_64 iroh transport, both signed by `f46bbee7dbe47d18f49f95f940e1d368f0b79bd8ad9d15d488337fba51e92e87` at `versionCode 95` / `versionName 0.8.2` with matching `.sha256` assets. The picture-in-picture scaling was measured in Chromium with mobile viewport emulation at the 324 px width the device reports before release: a fixed-size widget's share of the window falls from 0.37 to 0.11, which is a page scaled by 0.3. The upgrade was not repeated on a device for this build.
 - Both public App 0.8.1 APKs were downloaded and re-verified after publication: compatibility 1,975,321 B with no native libraries, full 30,104,972 B carrying only the arm64-v8a/x86_64 iroh transport, both signed by `f46bbee7dbe47d18f49f95f940e1d368f0b79bd8ad9d15d488337fba51e92e87` at `versionCode 94` / `versionName 0.8.1` with matching `.sha256` assets. The compatibility APK was then installed over App 0.8.0 on a PJW110 running Android 16 without uninstalling: the four stored pairings survived, **Settings → Picture-in-picture** appeared and persisted, and leaving the app entered picture-in-picture, where the task reported `mode=pinned` and the floating window rendered the live DSH page. The background-notification opt-in was then exercised on that device: with the switch on, installing the same build over itself (a package replacement, the same event an upgrade raises) and reconnecting brought the foreground notification service back without anyone touching the setting, so the opt-in survived. A 0.8.0-to-0.8.2 comparison run was not made.

@@ -41,19 +41,19 @@
 >
 > **使用 iPhone 或 iPad？** 可以用 Safari 访问，或[添加到主屏幕作为 Web App（PWA）使用](<#iphone-与-ipad主屏幕-web-apppwa>)，无需下载原生 iOS App。
 >
-> **当前正式版本：0.8.18**。电脑登录账号后自动登记到账号目录，同一账号的手机即可看到电脑并经中继远程连接；中继客户端 token 改由账号接口下发，局域网页面恢复挂载，面板各个页面恢复滚动。插件与 Android App 独立更新；Android App 0.8.3 为当前正式版。[插件更新与下载](https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.18) · [完整更新记录](CHANGELOG.md)。
+> **当前正式版本：0.8.18**。电脑登录账号后自动登记到账号目录，同一账号的手机即可看到电脑并经中继远程连接；中继客户端 token 改由账号接口下发，局域网页面恢复挂载，面板各个页面恢复滚动。插件与 Android App 独立更新；Android App 0.0.2 为当前正式版，自 0.0.1 起使用 Mauwork 自有签名（旧签名版本需卸载一次后重装，账号登录会恢复电脑列表）。[插件更新与下载](https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.18) · [完整更新记录](CHANGELOG.md)。
 >
 > **版本说明**：自插件 **0.6.2** 起，Android App 与插件改为独立发布（当时 App 仍为 0.6.1）；App 自 0.6.2 起使用独立编号，版本号无需一致；插件升级不代表 App 需要同步升级。App 图标可在设置中更换，不影响版本与配对。[兼容说明](#兼容性)。
 >
 > **国内 AtomGit 托管**：[saya-ch/dsh-mobile](https://atomgit.com/saya-ch/dsh-mobile)，由 GitHub 主仓自动同步。
 
 <p align="center">
-  <a href="https://github.com/saya-ch/dsh-mobile/releases/download/android-v0.8.3/dsh-mobile-android-v0.8.3.apk"><img src="https://raw.githubusercontent.com/saya-ch/dsh-mobile/main/assets/brand/app-icon-rounded.svg?v=ecdd13c4e227" alt="Mauwork 安卓应用图标" width="64" height="64"></a>
+  <a href="https://github.com/Viin-zx/dsh-mobile/releases/download/android-v0.0.2/dsh-mobile-android-v0.0.2.apk"><img src="https://raw.githubusercontent.com/Viin-zx/dsh-mobile/main/assets/brand/app-icon-rounded.svg?v=ecdd13c4e227" alt="Mauwork 安卓应用图标" width="64" height="64"></a>
   <br>
-  <b>Android App 0.8.3</b>
-  &nbsp;<a href="https://github.com/saya-ch/dsh-mobile/releases/download/android-v0.8.3/dsh-mobile-android-v0.8.3.apk">兼容版</a>
-  · <a href="https://github.com/saya-ch/dsh-mobile/releases/download/android-v0.8.3/dsh-mobile-android-v0.8.3-iroh.apk">64 位完整版</a>
-  · <a href="https://github.com/saya-ch/dsh-mobile/releases/tag/android-v0.8.3">版本说明</a>
+  <b>Android App 0.0.2</b>
+  &nbsp;<a href="https://github.com/Viin-zx/dsh-mobile/releases/download/android-v0.0.2/dsh-mobile-android-v0.0.2.apk">兼容版</a>
+  · <a href="https://github.com/Viin-zx/dsh-mobile/releases/download/android-v0.0.2/dsh-mobile-android-v0.0.2-iroh.apk">64 位完整版</a>
+  · <a href="https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.2">版本说明</a>
 </p>
 
 Mauwork 是一个 DeepSeek Harness 插件，让手机浏览器或 Android App 通过局域网，或经账号目录中继分配的远程地址连接电脑。手机可以继续使用电脑上的会话、工作区、消息和工具。电脑端分别启停局域网与远程连接、管理配对授权；Android App 统一显示已配对电脑。插件不修改 DeepSeek Harness 源码。
@@ -321,7 +321,7 @@ Android App 只是 Kotlin WebView 薄壳，不内置另一份网页；手机浏�
 在已配对且支持文件分享的触屏客户端中，点按预览顶部的文件名，会在文件名栏下方打开有两个选项的菜单；小屏幕上则改为底部面板：
 
 - **复制路径**：将完整、未截断的路径复制到剪贴板，不读取文件内容。复制会覆盖剪贴板当前内容，并在底部短暂显示所复制的路径（过长时仅在屏幕上省略显示）。
-- **分享文件…**：分享的是原文件当前的内容（最大 **8 MiB**），而非渲染后的文本或转换后的 PDF。iPhone Safari 和其他支持的浏览器使用 Web Share（在 iPhone 上打开 iOS 分享面板）。如果读取太慢，超过了 iOS 允许用第一次点按打开分享面板的时限，请在 60 秒内点按 **文件已就绪，轻点分享**。Android App 通过 `files.share` 暂存文件，再打开系统分享选择器，授予接收方只读访问权限。此 Android 功能随 0.8.3 发布，需要 App 0.8.3 及以上。
+- **分享文件…**：分享的是原文件当前的内容（最大 **8 MiB**），而非渲染后的文本或转换后的 PDF。iPhone Safari 和其他支持的浏览器使用 Web Share（在 iPhone 上打开 iOS 分享面板）。如果读取太慢，超过了 iOS 允许用第一次点按打开分享面板的时限，请在 60 秒内点按 **文件已就绪，轻点分享**。Android App 通过 `files.share` 暂存文件，再打开系统分享选择器，授予接收方只读访问权限。此 Android 功能自 App 0.8.3 起可用；当前版本线为 0.0.1 及以上（构建号继续递增）。
 
 超过 8 MiB、大小未知或已变化的文件不会被分享，也不会被截断；界面会显示中性提示。取消分享不算错误。
 
