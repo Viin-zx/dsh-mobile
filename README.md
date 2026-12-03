@@ -7,8 +7,8 @@
 <p align="center">在手机上安全、实时地使用电脑中的 DeepSeek Harness。</p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/dsh-mobile"><img src="https://img.shields.io/npm/v/dsh-mobile?label=npm&color=CB3837" alt="npm 版本"></a>
-  <a href="https://www.npmjs.com/package/dsh-mobile"><img src="https://img.shields.io/npm/dt/dsh-mobile?label=downloads&color=2563EB" alt="npm 总下载量"></a>
+  <a href="https://www.npmjs.com/package/@mauwork/mobile-access"><img src="https://img.shields.io/npm/v/@mauwork/mobile-access?label=npm&color=CB3837" alt="npm 版本"></a>
+  <a href="https://www.npmjs.com/package/@mauwork/mobile-access"><img src="https://img.shields.io/npm/dt/@mauwork/mobile-access?label=downloads&color=2563EB" alt="npm 总下载量"></a>
   <a href="https://github.com/saya-ch/dsh-mobile/actions/workflows/ci.yml"><img src="https://github.com/saya-ch/dsh-mobile/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/saya-ch/dsh-mobile/releases"><img src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&logoColor=white" alt="Android 10+"></a>
   <a href="#iphone-与-ipad主屏幕-web-apppwa"><img src="https://img.shields.io/badge/iOS%20%2F%20iPadOS-PWA-111111?logo=apple&amp;logoColor=white" alt="iOS / iPadOS 主屏幕 Web App（PWA）"></a>
@@ -33,7 +33,7 @@
   <a href="#兼容性">兼容性</a> ·
   <a href="docs/README.md">文档</a> ·
   <a href="#贡献者">贡献者</a> ·
-  <a href="https://github.com/saya-ch/dsh-mobile/releases/tag/v0.8.16">更新记录</a> ·
+  <a href="https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.18">更新记录</a> ·
   <a href="README.en.md">English</a>
 </p>
 
@@ -41,7 +41,7 @@
 >
 > **使用 iPhone 或 iPad？** 可以用 Safari 访问，或[添加到主屏幕作为 Web App（PWA）使用](<#iphone-与-ipad主屏幕-web-apppwa>)，无需下载原生 iOS App。
 >
-> **当前正式版本：0.8.16**。宽屏下会话列恢复全宽、左右两侧栏都可拖拽调宽，侧栏打开不再有顿感（#465）；部分 WebView 上文件预览恢复可用（#415）。插件与 Android App 独立更新；Android App 0.8.3 为当前正式版。[插件更新与下载](https://github.com/saya-ch/dsh-mobile/releases/tag/v0.8.16) · [完整更新记录](CHANGELOG.md)。
+> **当前正式版本：0.8.18**。电脑登录账号后自动登记到账号目录，同一账号的手机即可看到电脑并经中继远程连接；中继客户端 token 改由账号接口下发，局域网页面恢复挂载，面板各个页面恢复滚动。插件与 Android App 独立更新；Android App 0.8.3 为当前正式版。[插件更新与下载](https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.18) · [完整更新记录](CHANGELOG.md)。
 >
 > **版本说明**：自插件 **0.6.2** 起，Android App 与插件改为独立发布（当时 App 仍为 0.6.1）；App 自 0.6.2 起使用独立编号，版本号无需一致；插件升级不代表 App 需要同步升级。App 图标可在设置中更换，不影响版本与配对。[兼容说明](#兼容性)。
 >
@@ -92,7 +92,7 @@ Mauwork 是一个 DeepSeek Harness 插件，让手机浏览器或 Android App �
 已经安装 `dsh` 命令时，在终端执行：
 
 ```powershell
-dsh plugin --profile web add dsh-mobile@latest
+dsh plugin --profile web add @mauwork/mobile-access@latest
 dsh plugin --profile web exec dsh-mobile setup
 dsh --profile web
 ```
@@ -104,7 +104,7 @@ dsh --profile web
 
 ```powershell
 pnpm install
-pnpm dsh plugin --profile web add dsh-mobile@latest
+pnpm dsh plugin --profile web add @mauwork/mobile-access@latest
 pnpm dsh plugin --profile web exec dsh-mobile setup
 pnpm dsh --profile web
 ```
@@ -464,14 +464,14 @@ GitHub Release 的正式 APK 使用固定签名，可从同一签名的旧正式
 仅卸载插件、保留本机数据：
 
 ```powershell
-dsh plugin --profile web remove dsh-mobile
+dsh plugin --profile web remove @mauwork/mobile-access
 ```
 
 若要连同本机数据一起清理，请先备份需要保留的扩展与自定义文件，**先运行 `purge --yes`，再卸载插件**；不要先执行上面的单独卸载命令。`purge` 会删除整个 `$DSH_HOME/mobile-access/` 目录及插件创建的 Windows 防火墙规则。
 
 ```powershell
 dsh plugin --profile web exec dsh-mobile purge --yes
-dsh plugin --profile web remove dsh-mobile
+dsh plugin --profile web remove @mauwork/mobile-access
 ```
 
 源码模式把上述 `dsh` 换成 `pnpm dsh`。

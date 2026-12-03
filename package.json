@@ -1,6 +1,6 @@
 {
   "name": "@mauwork/mobile-access",
-  "version": "0.8.16",
+  "version": "0.8.18",
   "private": false,
   "description": "DeepSeek Harness 移动端适配与安全访问插件，支持局域网、远程连接、Android App 和手机浏览器。",
   "icon": "assets/brand/plugin-icon.png",
@@ -159,12 +159,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/saya-ch/dsh-mobile.git"
+    "url": "git+https://github.com/Viin-zx/dsh-mobile.git"
   },
   "bugs": {
-    "url": "https://github.com/saya-ch/dsh-mobile/issues"
+    "url": "https://github.com/Viin-zx/dsh-mobile/issues"
   },
-  "homepage": "https://github.com/saya-ch/dsh-mobile#readme",
+  "homepage": "https://github.com/Viin-zx/dsh-mobile#readme",
   "publishConfig": {
     "access": "public"
   },

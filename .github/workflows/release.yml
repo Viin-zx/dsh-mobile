@@ -33,14 +33,14 @@ jobs:
       - name: Pack plugin and release metadata
         run: |
           npm pack
-          sha256sum dsh-mobile-*.tgz > dsh-mobile-plugin.sha256
+          sha256sum mauwork-mobile-access-*.tgz > dsh-mobile-plugin.sha256
           npm sbom --sbom-format cyclonedx > dsh-mobile-npm-sbom.cdx.json
           cp apps/mobile/release.json dsh-mobile-android-release.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: plugin-package
           path: |
-            dsh-mobile-*.tgz
+            mauwork-mobile-access-*.tgz
             dsh-mobile-plugin.sha256
             dsh-mobile-npm-sbom.cdx.json
             dsh-mobile-android-release.json
@@ -58,21 +58,24 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 24.x
-          registry-url: https://registry.npmjs.org
+      - name: Require npm with trusted publishing support
+        run: |
+          node --version
+          npm --version
+          node -e "const [major, minor, patch] = require('child_process').execSync('npm --version', { encoding: 'utf8' }).trim().split('.').map(Number); if (major < 11 || (major === 11 && (minor < 5 || (minor === 5 && patch < 1)))) throw new Error('npm >= 11.5.1 is required for trusted publishing')"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: plugin-package
           path: release-assets
       - name: Publish npm package
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          package="$(find "$GITHUB_WORKSPACE/release-assets" -maxdepth 1 -type f -name 'dsh-mobile-*.tgz' -print -quit)"
+          package="$(find "$GITHUB_WORKSPACE/release-assets" -maxdepth 1 -type f -name 'mauwork-mobile-access-*.tgz' -print -quit)"
           test -n "$package"
           version="${GITHUB_REF_NAME#v}"
-          publication="$(node scripts/check-npm-release-integrity.mjs "$package" "$version")"
+          name="$(node -p "require('./package.json').name")"
+          publication="$(node scripts/check-npm-release-integrity.mjs "$package" "$version" "$name")"
           if [ "$publication" = "published" ]; then
-            echo "dsh-mobile@$version is already published with matching tarball integrity."
+            echo "$name@$version is already published with matching tarball integrity."
             exit 0
           fi
           test "$publication" = "unpublished"

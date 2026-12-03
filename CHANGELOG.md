@@ -37,6 +37,15 @@ The portable Windows client is published for the first time, as a prerelease on 
 
 At the time of this release it had no installer, no single-instance guard, and no acceptance run on real hardware; the installer arrived in 0.1.1-alpha. Reported issues should come with `data\client.log`.
 
+## 0.8.18 - 2026-12-03
+
+- **The relay token comes from the account backend.** Register and heartbeat do not carry the frps client token, so a computer pointed at a token-protected relay had no way to learn it. Once signed in, the plugin now asks `GET /mio/client/v1/mobile/relay-endpoint-token` with the account bearer token, keeps the answer in memory for that session, and writes it into the frpc configuration; a relay whose facts already carry a token still uses that one, a backend that answers 404 keeps token authentication off, and a replaced account session refetches. The deployment-time relay token option is gone.
+- **The panel scrolls on every page.** Only the diagnostics and paired-device views could take the panel's remaining height; the default local-network page and the account-directory page were clipped once their content outgrew the viewport, so the lower setup controls could not be reached. Every page now scrolls inside the panel while the header and the download rows stay put.
+
+## 0.8.17 - 2026-12-03
+
+- **Mount the local network page again.** Dropping the third-party tunnel provider also dropped the view that carries local network setup, the local access switch, pairing and trusted networks, so a fresh install had no way to pick a network or turn access on: the panel showed only the phone, device and diagnostics pages while the account directory reported that the local listener had not started. The view is mounted in the panel again, and the footer test asserts the setup section is reachable on the default page.
+
 ## 0.8.16 - 2026-11-24
 
 - Make opening the sidebar feel immediate. The drawer transitioned its width, which reflows the whole sidebar subtree (a virtualized session list plus workspace rows) on every frame, and the scroll-position restore then read layout on those same frames. The width now snaps while the content slide and shadow carry the motion, and the restore waits for that animation to finish instead of competing with it.

@@ -7,8 +7,8 @@
 <p align="center">Secure, live access to DeepSeek Harness from a phone.</p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/dsh-mobile"><img src="https://img.shields.io/npm/v/dsh-mobile?label=npm&amp;color=CB3837" alt="npm version"></a>
-  <a href="https://www.npmjs.com/package/dsh-mobile"><img src="https://img.shields.io/npm/dt/dsh-mobile?label=downloads&amp;color=2563EB" alt="total npm downloads"></a>
+  <a href="https://www.npmjs.com/package/@mauwork/mobile-access"><img src="https://img.shields.io/npm/v/@mauwork/mobile-access?label=npm&amp;color=CB3837" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/@mauwork/mobile-access"><img src="https://img.shields.io/npm/dt/@mauwork/mobile-access?label=downloads&amp;color=2563EB" alt="total npm downloads"></a>
   <a href="https://github.com/saya-ch/dsh-mobile/actions/workflows/ci.yml"><img src="https://github.com/saya-ch/dsh-mobile/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/saya-ch/dsh-mobile/releases"><img src="https://img.shields.io/badge/Android-10%2B-3DDC84?logo=android&amp;logoColor=white" alt="Android 10+"></a>
   <a href="#iphone-and-ipad-home-screen-web-app-pwa"><img src="https://img.shields.io/badge/iOS%20%2F%20iPadOS-PWA-111111?logo=apple&amp;logoColor=white" alt="iOS / iPadOS Home Screen web app (PWA)"></a>
@@ -28,7 +28,7 @@
   <a href="#compatibility">Compatibility</a> ·
   <a href="docs/README.md">Documentation</a> ·
   <a href="#contributors">Contributors</a> ·
-  <a href="https://github.com/saya-ch/dsh-mobile/releases/tag/v0.8.16">Release notes</a> ·
+  <a href="https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.18">Release notes</a> ·
   <a href="README.md">简体中文</a>
 </p>
 
@@ -36,7 +36,7 @@
 >
 > **Using an iPhone or iPad?** Use Safari or [add Mauwork to your Home Screen as a web app (PWA)](<#iphone-and-ipad-home-screen-web-app-pwa>)—no native iOS download needed.
 >
-> **Current stable release: 0.8.16**. The wide layout gives the conversation its full column again and both side panels are draggable, while opening the sidebar no longer stutters (#465); file previews work again on WebViews that parse a custom scheme as an opaque path (#415). The plugin and the Android app update independently; Android app 0.8.3 is the current stable build. [Plugin update and download](https://github.com/saya-ch/dsh-mobile/releases/tag/v0.8.16) · [Full changelog](CHANGELOG.md).
+> **Current stable release: 0.8.18**. A signed-in computer joins the account directory automatically, and a phone on the same account sees it and connects through the relay; the relay client token now comes from the account backend, the local-network page is mounted again, and every panel page scrolls. The plugin and the Android app update independently; Android app 0.8.3 is the current stable build. [Plugin update and download](https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.18) · [Full changelog](CHANGELOG.md).
 >
 > **Version policy**: from plugin **0.6.2** the Android app and plugin ship as independent releases (the app was still 0.6.1 then), and the app has used its own version numbers since app **0.6.2**. Their numbers do not need to match, and a plugin update does not imply an app update. The app icon can be switched from the Paired computers settings; it does not affect versions or pairings. [Compatibility notes](#compatibility).
 >
@@ -87,7 +87,7 @@ After installing or updating, quit Desktop from the application menu and reopen 
 With an installed `dsh` command, run:
 
 ```powershell
-dsh plugin --profile web add dsh-mobile@latest
+dsh plugin --profile web add @mauwork/mobile-access@latest
 dsh plugin --profile web exec dsh-mobile setup
 dsh --profile web
 ```
@@ -99,7 +99,7 @@ From the DeepSeek Harness source directory, run:
 
 ```powershell
 pnpm install
-pnpm dsh plugin --profile web add dsh-mobile@latest
+pnpm dsh plugin --profile web add @mauwork/mobile-access@latest
 pnpm dsh plugin --profile web exec dsh-mobile setup
 pnpm dsh --profile web
 ```
@@ -458,14 +458,14 @@ Choose one of the two Web-profile paths below. In official DSH Desktop, uninstal
 Remove only the plugin and keep local data:
 
 ```powershell
-dsh plugin --profile web remove dsh-mobile
+dsh plugin --profile web remove @mauwork/mobile-access
 ```
 
 To remove local plugin data as well, first back up extensions and custom files you want to keep. **Run `purge --yes` before removing the plugin**; do not run the preceding remove-only command first. `purge` deletes the entire `$DSH_HOME/mobile-access/` directory and the plugin's Windows firewall rules.
 
 ```powershell
 dsh plugin --profile web exec dsh-mobile purge --yes
-dsh plugin --profile web remove dsh-mobile
+dsh plugin --profile web remove @mauwork/mobile-access
 ```
 
 Source users replace `dsh` with `pnpm dsh`.
