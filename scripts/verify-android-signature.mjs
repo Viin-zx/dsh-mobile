@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 
 // Run only after apksigner verify succeeds; this checks the established release identity.
-const expected = 'f46bbee7dbe47d18f49f95f940e1d368f0b79bd8ad9d15d488337fba51e92e87'
+const expected = 'b3cf8f296df3278f41a81b038b1314453c256b2f12477dcbc58c281ebf709d74'
 const lines = readFileSync(0, 'utf8').split(/\r?\n/u).map(line => line.trim())
 const signerCounts = lines.filter(line => line.startsWith('Number of signers:'))
 const certificates = lines.filter(line => line.includes('certificate SHA-256 digest:'))

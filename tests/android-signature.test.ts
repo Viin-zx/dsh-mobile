@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 const verifier = fileURLToPath(new URL('../scripts/verify-android-signature.mjs', import.meta.url))
-const digest = 'f46bbee7dbe47d18f49f95f940e1d368f0b79bd8ad9d15d488337fba51e92e87'
+const digest = 'b3cf8f296df3278f41a81b038b1314453c256b2f12477dcbc58c281ebf709d74'
 const certificate = (label: string, value = digest): string => `${label} certificate SHA-256 digest: ${value}`
 const report = (...certificates: string[]): string => ['Verifies', 'Number of signers: 1', ...certificates].join('\n')
 
