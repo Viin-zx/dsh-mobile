@@ -40,7 +40,7 @@ class AppUpdateInstallerTest {
 
     @Test
     fun shaSidecarSitsNextToThePublishedApk() {
-        val apk = "https://dl.zrshuiwu.com/updates/android/android-v0.0.1/dsh-mobile-android-v0.0.1.apk"
+        val apk = "https://mauwork-dl.zrshuiwu.com/updates/android/android-v0.0.1/dsh-mobile-android-v0.0.1.apk"
         assertEquals("$apk.sha256", AppUpdateInstaller.shaUrl(apk))
     }
 

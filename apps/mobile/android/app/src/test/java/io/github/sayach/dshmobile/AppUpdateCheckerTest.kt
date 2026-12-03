@@ -8,9 +8,9 @@ import org.junit.Test
 
 class AppUpdateCheckerTest {
     private val compatUrl =
-        "https://dl.zrshuiwu.com/updates/android/android-v0.7.5/dsh-mobile-android-v0.7.5.apk"
+        "https://mauwork-dl.zrshuiwu.com/updates/android/android-v0.7.5/dsh-mobile-android-v0.7.5.apk"
     private val irohUrl =
-        "https://dl.zrshuiwu.com/updates/android/android-v0.7.5/dsh-mobile-android-v0.7.5-iroh.apk"
+        "https://mauwork-dl.zrshuiwu.com/updates/android/android-v0.7.5/dsh-mobile-android-v0.7.5-iroh.apk"
     private val filesJson = """{"compatibility":"$compatUrl","iroh":"$irohUrl"}"""
 
     private fun descriptor(
@@ -57,13 +57,13 @@ class AppUpdateCheckerTest {
         ))
         assertNull(AppUpdatePolicy.parseDescriptor(descriptor(files = """{"compatibility":"$compatUrl"}""")))
         assertNull(AppUpdatePolicy.parseDescriptor(descriptor(
-            files = """{"compatibility":"http://dl.zrshuiwu.com/a.apk","iroh":"$irohUrl"}""",
+            files = """{"compatibility":"http://mauwork-dl.zrshuiwu.com/a.apk","iroh":"$irohUrl"}""",
         )))
         assertNull(AppUpdatePolicy.parseDescriptor(descriptor(
             files = """{"compatibility":"https://evil.example/a.apk","iroh":"$irohUrl"}""",
         )))
         assertNull(AppUpdatePolicy.parseDescriptor(descriptor(
-            files = """{"compatibility":"https://dl.zrshuiwu.com/a.html","iroh":"$irohUrl"}""",
+            files = """{"compatibility":"https://mauwork-dl.zrshuiwu.com/a.html","iroh":"$irohUrl"}""",
         )))
         assertNull(AppUpdatePolicy.parseDescriptor(descriptor(files = """{"compatibility":"$compatUrl","iroh":""}""")))
     }

@@ -63,7 +63,7 @@ At the time of this release it had no installer, no single-instance guard, and n
 
 ## Android 0.0.2 - 2026-12-03
 
-- **Updates and downloads move to the custom download domain.** Aliyun's default OSS endpoint refuses to serve `.apk` files, so the descriptor and both APK URLs now live on the bucket's bound domain, `https://dl.zrshuiwu.com`. A 0.0.1 install still points at the default endpoint and cannot install in-app updates; update it once from the website.
+- **Updates and downloads move to the custom download domain.** Aliyun's default OSS endpoint refuses to serve `.apk` files, so the descriptor and both APK URLs now live on the bucket's bound domain, `https://mauwork-dl.zrshuiwu.com`. A 0.0.1 install still points at the default endpoint and cannot install in-app updates; update it once from the website.
 
 ## Android 0.0.1 - 2026-12-03
 

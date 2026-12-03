@@ -26,8 +26,8 @@ internal data class AppUpdateInfo(
  * or release paths itself.
  */
 internal object AppUpdatePolicy {
-    const val DESCRIPTOR_URL = "https://dl.zrshuiwu.com/updates/android/latest.json"
-    private const val DOWNLOAD_ORIGIN = "dl.zrshuiwu.com"
+    const val DESCRIPTOR_URL = "https://mauwork-dl.zrshuiwu.com/updates/android/latest.json"
+    private const val DOWNLOAD_ORIGIN = "mauwork-dl.zrshuiwu.com"
     private const val RELEASE_PAGE_PREFIX = "https://github.com/Viin-zx/dsh-mobile/releases/tag/"
     private const val MAX_DESCRIPTOR_BYTES = 16 * 1024
     private val VERSION = Regex("^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$")
