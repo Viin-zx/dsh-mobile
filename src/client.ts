@@ -830,7 +830,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   updateActions.append(updateLater, updateNow); updateCard.append(updateCardTitle, updateCardNotes, updateCardNotice, updateActions)
   const diagnosticsEntry = element('button', 'dsh-mobile-control__diagnostic-entry'); diagnosticsEntry.type = 'button'; diagnosticsEntry.textContent = t('diagnostics'); diagnosticsEntry.setAttribute('aria-label', t('openDiagnostics')); diagnosticsEntry.setAttribute('aria-pressed', 'false')
   const close = element('button', 'dsh-mobile-control__close'); close.type = 'button'; close.textContent = '×'; close.setAttribute('aria-label', t('collapseMobileAccess'))
-  const devicesEntry = element('button', 'dsh-mobile-control__diagnostic-entry'); devicesEntry.type = 'button'; devicesEntry.textContent = t('device'); devicesEntry.setAttribute('aria-label', t('managePairedDevices')); devicesEntry.setAttribute('aria-pressed', 'false')
+  const devicesEntry = element('button', 'dsh-mobile-control__diagnostic-entry'); devicesEntry.type = 'button'; devicesEntry.textContent = t('device'); devicesEntry.setAttribute('aria-label', t('connectedDevices')); devicesEntry.setAttribute('aria-pressed', 'false')
   const phoneEntry = element('button', 'dsh-mobile-control__diagnostic-entry'); phoneEntry.type = 'button'; phoneEntry.textContent = t('phoneLinkEntry'); phoneEntry.setAttribute('aria-label', t('openPhoneLink')); phoneEntry.setAttribute('aria-pressed', 'false')
   headerActions.append(updatePlugin, diagnosticsEntry, devicesEntry, phoneEntry, close)
   const releaseNotice = element('p', 'dsh-mobile-control__release-notice'); releaseNotice.hidden = true; releaseNotice.setAttribute('role', 'status'); releaseNotice.setAttribute('aria-live', 'polite')
@@ -1023,8 +1023,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   // offers a link it cannot honour.
   const loopbackPair = element('button', 'dsh-mobile-control__secondary dsh-mobile-control__loopback-pair'); loopbackPair.type = 'button'; loopbackPair.hidden = true; loopbackPair.textContent = t('loopbackPairCopy')
   const manageRow = element('div', 'dsh-mobile-control__manage-row')
-  const manageDevices = element('button', 'dsh-mobile-control__manage'); manageDevices.type = 'button'; manageDevices.textContent = t('managePairedDevices')
-  const resetAll = element('button', 'dsh-mobile-control__manage'); resetAll.type = 'button'; resetAll.textContent = t('clearAllDevices')
+  const manageDevices = element('button', 'dsh-mobile-control__manage'); manageDevices.type = 'button'; manageDevices.textContent = t('connectedDevices')
   manageRow.append(manageDevices)
   const devicePanel = element('div', 'dsh-mobile-control__devices')
   const wsPathsSection = element('section', 'dsh-mobile-control__ws-paths')
@@ -1167,13 +1166,10 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     saveWsPaths([...wsPathsCurrent, value])
   })
   const diagnosticsView = element('div', 'dsh-mobile-control__view is-diagnostics'); diagnosticsView.hidden = true
-  // Paired-device management is its own page (like diagnostics), reached from the
-  // LAN view's "Manage paired devices" button, instead of expanding inline.
+  // The connected-device list is its own page (like diagnostics), reached from the
+  // LAN view's "Connected devices" button, instead of expanding inline.
   const devicesView = element('div', 'dsh-mobile-control__view is-devices'); devicesView.hidden = true
-  const devicesLanGroup = element('div')
-  const devicesLanRow = element('div', 'dsh-mobile-control__manage-row'); devicesLanRow.append(resetAll)
-  devicesLanGroup.append(devicePanel, devicesLanRow)
-  devicesView.append(devicesLanGroup)
+  devicesView.append(devicePanel)
   // Account-directory registration and phone approvals are their own page as well;
   // phones sign in to the same account, so their pairing requests land here.
   const directoryView = element('div', 'dsh-mobile-control__view is-directory'); directoryView.hidden = true
@@ -1288,7 +1284,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     diagnosticsEntry.setAttribute('aria-label', view === 'diagnostics' ? t('backToMobile') : t('openDiagnostics'))
     devicesEntry.setAttribute('aria-pressed', String(view === 'devices'))
     devicesEntry.textContent = view === 'devices' ? t('back') : t('device')
-    devicesEntry.setAttribute('aria-label', view === 'devices' ? t('backToMobile') : t('managePairedDevices'))
+    devicesEntry.setAttribute('aria-label', view === 'devices' ? t('backToMobile') : t('connectedDevices'))
     phoneEntry.setAttribute('aria-pressed', String(view === 'directory'))
     phoneEntry.textContent = view === 'directory' ? t('back') : t('phoneLinkEntry')
     phoneEntry.setAttribute('aria-label', view === 'directory' ? t('backToMobile') : t('openPhoneLink'))
@@ -1300,7 +1296,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     if (view === 'directory') loadDirectory()
     updatePlugin.hidden = subpage || !pluginUpdateAvailable
     appDownloads.hidden = subpage
-    title.textContent = view === 'devices' ? t('managePairedDevices') : view === 'directory' ? t('phoneLinkTitle') : view === 'diagnostics' ? t('connectionDiagnostics') : t('lanAccess')
+    title.textContent = view === 'devices' ? t('connectedDevices') : view === 'directory' ? t('phoneLinkTitle') : view === 'diagnostics' ? t('connectionDiagnostics') : t('lanAccess')
   }
   selectView('lan')
   let returnFocus: HTMLElement | undefined
@@ -1379,7 +1375,6 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     pair.disabled = !running || lanPairingBusy
     linkPair.disabled = !running || lanPairingBusy
     manageDevices.disabled = !running
-    resetAll.disabled = !running
   }
   const renderLanSetup = (data: Record<string, unknown>): void => {
     if (data.restartRequired === true || data.configured === true) {
@@ -1594,18 +1589,16 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
       devicePanel.append(empty)
       return
     }
+    // The directory issues one credential per reachable origin, so one phone can
+    // arrive as several rows; show each phone once.
+    const labels = new Set<string>()
     for (const device of devices) {
+      labels.add(typeof device.label === 'string' ? device.label : t('device'))
+    }
+    for (const label of labels) {
       const row = element('div', 'dsh-mobile-control__device')
-      const label = element('span', 'dsh-mobile-control__device-label')
-      label.textContent = typeof device.label === 'string' ? device.label : t('device')
-      const meta = element('span', 'dsh-mobile-control__device-meta'); meta.textContent = t('expires', { time: formatTime(device.expiresAt) })
-      const revoke = element('button', 'dsh-mobile-control__device-revoke'); revoke.type = 'button'; revoke.textContent = t('revoke')
-      const id = typeof device.id === 'string' ? device.id : ''
-      revoke.addEventListener('click', () => {
-        void controlRequestJson('/api/mobile-access/lan/devices/revoke', { method: 'POST', body: JSON.stringify({ deviceId: id }) })
-          .then(loadDevices, error => { status.textContent = t('requestFailed', { error: String(error) }) })
-      })
-      row.append(label, meta, revoke)
+      const labelNode = element('span', 'dsh-mobile-control__device-label'); labelNode.textContent = label
+      row.append(labelNode)
       devicePanel.append(row)
     }
   }
@@ -1620,11 +1613,6 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   manageDevices.addEventListener('click', () => {
     selectView('devices')
     loadDevices()
-  })
-  resetAll.addEventListener('click', () => {
-    if (!window.confirm(t('confirmResetDevices'))) return
-    void controlRequestJson('/api/mobile-access/lan/devices/reset', { method: 'POST', body: JSON.stringify({ confirm: true }) })
-      .then(loadDevices, error => { status.textContent = t('requestFailed', { error: String(error) }) })
   })
   let directoryRenameBusy = false
   const setDirectoryFeedback = (text: string, isError = false): void => {

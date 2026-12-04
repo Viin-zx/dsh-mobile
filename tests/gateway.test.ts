@@ -2430,18 +2430,6 @@ describe('HTTP gateway', () => {
       body: JSON.stringify({ deviceId: pairedBody.deviceId }),
     })
     expect(revoked.status).toBe(200)
-    const resetWithoutConfirmation = await request(adminPort, '/api/mobile-access/devices/reset', {
-      method: 'POST',
-      headers: { host, origin: `http://${host}`, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
-      body: '{}',
-    })
-    expect(resetWithoutConfirmation.status).toBe(400)
-    const reset = await request(adminPort, '/api/mobile-access/devices/reset', {
-      method: 'POST',
-      headers: { host, origin: `http://${host}`, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
-      body: '{"confirm":true}',
-    })
-    expect(reset.status).toBe(200)
   })
 
   it('reports the pairing deadline and rejects expired, consumed and superseded codes over native HTTP', async () => {
@@ -2924,7 +2912,7 @@ describe('HTTP gateway', () => {
       })
       expect(rejected.status).toBe(status)
     }
-    const admin = await request(instance.address().port, '/api/mobile-access/devices/reset', {
+    const admin = await request(instance.address().port, '/api/mobile-access/devices/revoke', {
       method, headers, body: '{}',
     })
     expect(admin.status).toBe(404)

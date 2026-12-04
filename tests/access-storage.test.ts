@@ -323,7 +323,7 @@ describe('persistent device authorization metadata', () => {
     await access.close()
   })
 
-  it('reports dormant and expired stored ids on revoke and reset only after durable commit', async () => {
+  it('reports dormant and expired stored ids on revoke only after durable commit', async () => {
     let current = 50_000
     const backing = new MemoryDeviceStore()
     const access = controller(backing, () => current, { deviceTtlMs: 1_000 })
@@ -348,9 +348,12 @@ describe('persistent device authorization metadata', () => {
 
     current = Math.max(second.deviceExpiresAt, third.deviceExpiresAt)
     expect(await access.authorizedDevices()).toEqual([])
-    await access.resetDevices()
+    await access.revokeDevice(second.deviceId)
     expect(notifications).toHaveLength(2)
-    expect(notifications[1]).toEqual({ ids: [second.deviceId, third.deviceId], reason: 'reset', durableCount: 0, memoryCount: 0 })
+    expect(notifications[1]).toEqual({ ids: [second.deviceId], reason: 'revoked', durableCount: 1, memoryCount: 1 })
+    await access.revokeDevice(third.deviceId)
+    expect(notifications).toHaveLength(3)
+    expect(notifications[2]).toEqual({ ids: [third.deviceId], reason: 'revoked', durableCount: 0, memoryCount: 0 })
     expect(backing.inspect().devices).toEqual([])
     await access.close()
   })

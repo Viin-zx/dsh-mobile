@@ -36,7 +36,7 @@ The **Paired computers** list shows names, connection types, addresses, reachabi
 
 Page zoom changes the whole page and is separate from per-address text preferences. App-only actions are shown only when the native bridge supports them. Native screens follow the Android system language in Simplified Chinese, English or Italian; webpage copy follows DSH's selected locale. DSH does not currently expose Italian.
 
-Deleting a local record removes its saved token and pinned CA, not the computer's authorization or every short-lived WebView cookie. Use **Mobile Access** on the computer to revoke access immediately. A full Android clear-app-data reset removes all pairings and web data and is not a normal reconnection step.
+Deleting a local record removes its saved token and pinned CA, not the computer's authorization or every short-lived WebView cookie. To cut off access immediately, change the account password and turn off LAN access on the computer. A full Android clear-app-data reset removes all pairings and web data and is not a normal reconnection step.
 
 ## 0.0.2 update
 

@@ -28,7 +28,7 @@
   <a href="#compatibility">Compatibility</a> ·
   <a href="docs/README.md">Documentation</a> ·
   <a href="#contributors">Contributors</a> ·
-  <a href="https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.18">Release notes</a> ·
+  <a href="https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.19">Release notes</a> ·
   <a href="README.md">简体中文</a>
 </p>
 
@@ -36,7 +36,7 @@
 >
 > **Using an iPhone or iPad?** Use Safari or [add Mauwork to your Home Screen as a web app (PWA)](<#iphone-and-ipad-home-screen-web-app-pwa>)—no native iOS download needed.
 >
-> **Current stable release: 0.8.18**. A signed-in computer joins the account directory automatically, and a phone on the same account sees it and connects through the relay; the relay client token now comes from the account backend, the local-network page is mounted again, and every panel page scrolls. The plugin and the Android app update independently; Android app 0.0.2 is the current stable build, and since 0.0.1 it uses the Mauwork signing identity (an App from the earlier line must be uninstalled once; signing in again restores its computer list). [Plugin update and download](https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.18) · [Full changelog](CHANGELOG.md).
+> **Current stable release: 0.8.19**. The computer's device list is read-only: a phone holding both LAN and relay authorizations shows as a single row grouped by phone name, and the per-row **Revoke** and **Clear all devices** controls are gone — if a phone is lost, change the account password and turn off LAN access. The plugin and the Android app update independently; Android app 0.0.2 is the current stable build, and since 0.0.1 it uses the Mauwork signing identity (an App from the earlier line must be uninstalled once; signing in again restores its computer list). [Plugin update and download](https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.19) · [Full changelog](CHANGELOG.md).
 >
 > **Version policy**: from plugin **0.6.2** the Android app and plugin ship as independent releases (the app was still 0.6.1 then), and the app has used its own version numbers since app **0.6.2**. Their numbers do not need to match, and a plugin update does not imply an app update. The app icon can be switched from the Paired computers settings; it does not affect versions or pairings. [Compatibility notes](#compatibility).
 >
@@ -70,7 +70,7 @@ It also lets you customize the phone from a DSH conversation: `/mobile <what you
 - **Android task notifications**: enable completion and pending-input alerts in DSH General settings inside the app, using its separate native notification channel with redacted lock-screen text.
 - **Defense in depth**: a private CA pinned for LAN and trusted HTTPS through the relay for remote. Remote tickets are single-use and every failed redemption returns the uniform `400 directory/redeem-rejected`. Credentials are Keystore-backed, device tokens go only to their exact Origin, and third-party WebSockets are blocked by default.
 
-A paired device can operate DSH on the computer and must be treated as fully trusted. Enable LAN access only on trusted networks, and use a reliable HTTPS channel for remote access. Revoke a lost phone from the computer immediately.
+A paired device can operate DSH on the computer and must be treated as fully trusted. Enable LAN access only on trusted networks, and use a reliable HTTPS channel for remote access. If a phone is lost, change the account password and turn off LAN access.
 
 ## Quick start
 
@@ -152,7 +152,7 @@ Use this when the phone and computer share Wi-Fi, Ethernet, or a phone hotspot. 
 3. In the Android app, open **Local network**, scan for computers, select the device, then scan the QR code or paste the pairing key.
 4. Pairing creates persistent device trust. Later app launches discover and connect automatically and renew on the same Origin; an address, certificate or listener change requires pairing again through **Change network** (while LAN access runs) or takes effect the next time you enable it.
 
-LAN pairing codes show their expiry time. Generate a new code after expiry; doing so invalidates the previous code. **Copy pairing link** reuses the current valid code instead of invalidating the displayed QR. The computer-side **Device** entry lists and revokes LAN and remote authorizations in separate tabs; it does not manage the saved computer list in the App.
+LAN pairing codes show their expiry time. Generate a new code after expiry; doing so invalidates the previous code. **Copy pairing link** reuses the current valid code instead of invalidating the displayed QR. The computer-side **Device** entry merges one phone's LAN and remote authorizations into a single row and shows only the phone name; it does not manage the saved computer list in the App.
 
 Once LAN is configured, the panel shows **Change network**: it rescans the computer's current interfaces and, after you confirm one, keeps the private CA and paired devices while re-signing only the server certificate and updating the listen address and allowed network. Switching while LAN access is running briefly disconnects connected phones and requires reconnecting with a new pairing QR code; when it is stopped, the configuration is only saved and takes effect the next time you enable LAN access.
 
@@ -184,7 +184,7 @@ Use this after the phone leaves the computer's network. There is one form only: 
 - **The deployment side prepares the relay**: your own relay (frps) and the Mauwork business backend. The plugin never downloads a tunnel component at runtime: release packages bundle the official FRP `frpc` for macOS (arm64/x64) and Windows (x64), with SHA-256 digests pinned at pack time and verified again before startup; a missing binary or failed check leaves the panel reporting no relay connection.
 - **Registration and status**: open **Mobile access → Phone** to see the **Phone connection** panel. It moves through “Waiting for account sign-in”, “Registering”, “Connecting the relay” and “Ready”, and lists the computer name, subdomain, public address, certificate fingerprint and last heartbeat. Subdomains never embed a name, phone number or email; rename the computer or remove it from the account at any time.
 - **Phone pairing**: sign in to the same Mauwork account in the Android app; the device list shows this computer. Selecting it raises a pairing request on the computer, and choosing **Allow** completes pairing. With `directory.requireApproval` enabled, a request that waits longer than the default 60 seconds expires.
-- **Later connections**: the app stores the address and credential and renews automatically on the same Origin; removing the computer from the account or revoking authorization notifies the app, which stops reconnecting.
+- **Later connections**: the app stores the address and credential and renews automatically on the same Origin; removing the computer from the account stops reconnection and returns the app to its computer list.
 
 If the page opens but stays on “Reconnecting,” distinguish WebSocket upgrade failures, slow synchronization, and heartbeat deadlines using the [slow-link and reconnection guide](docs/SLOW_CONNECTIONS.en.md). Version 0.5.4 introduced per-path WebSocket compression, and since 0.8.0 `/api/remote.mux` is compressed by default; set `paths` to `[]` to turn it off. For long Sessions or metered links, follow the guide and compare actual transfer volume.
 
@@ -230,12 +230,10 @@ Each row shows its custom name, transport, Origin, periodically refreshed reacha
 - **Startup behavior → Open DSH directly** (default): one device connects directly; with multiple devices, the app tries the last-used device first, then the still-valid device with the most recent connection. A bounded connection budget returns to the list instead of spinning forever.
 - **Startup behavior → Show device list**: choose a computer on every launch, which is useful when switching between several machines. Open the list's top-right **Settings → Startup behavior**; changes are saved immediately.
 - Tap a row to connect. The overflow button and long press open the same action sheet for rename, check now, pair again, or delete the local record. Deletion has a second confirmation and a short undo window; undo restores only the local row and never restores a computer-side revocation.
-- Open DSH **Settings → General → Switch computer** in the WebView to return to the list. An online computer-side revocation keeps the row as **Removed on computer**, stops reconnection and offers re-pairing or local deletion.
+- Open DSH **Settings → General → Switch computer** in the WebView to return to the list.
 - **Added in 0.6.0**: fixed order, new computers appended, and migration of the previously visible order. **Move up / Move to top** save the arrangement independently from startup selection. Inside the app, hold the top-left drawer toggle to return to the list; a normal tap still toggles the drawer. Browsers have no such native action.
 
 With App 0.6.7 and plugin 0.6.16, open the list's **Settings → Automatic same-computer connection** to choose **Manual** (default), **Detect and ask**, or **Automatic switch and notify**. Pair the computer's LAN and remote entries separately. Automatic mode transfers only eligible plain-text drafts in the current Session, not full page state; attachments, references or pending operations require confirmation. See the [App switching guide](apps/mobile/README.md#automatic-same-computer-connection).
-
-Revoking a device permanently deletes its durable record and token digest instead of retaining a `revokedAt` tombstone. Startup also removes legacy revoked rows. A deleted token receives `401 authentication_failed`, just like an unknown token. Existing apps checking a device that was revoked while offline may therefore show **Pairing expired** and require pairing again; online Sessions still receive the revocation notification and disconnect immediately.
 
 <table>
   <tr>
@@ -343,7 +341,7 @@ Switching sessions tears down the client Session instance and its live stream. T
 - Use the LAN listener only on a trusted home, office, or hotspot network; do not add your own port forwarding.
 - A remote origin is publicly reachable, but unpaired requests cannot enter DSH; turn the remote switch off when it is not needed.
 - The account-directory relay downloads no tunnel component at runtime: the release package bundles `frpc` fetched by the pack step from the official FRP release and verified against a pinned SHA-256 manifest, and the plugin verifies it again before startup; a missing or mismatching binary only reports no relay connection. Relay leases, tickets and redemption results record `state`, `httpStatus`, `backendCode`, `traceId`, `deviceId` and `subdomain` only — never ticket originals, tokens, or addresses beyond the subdomain. A failed redemption returns the uniform `400 directory/redeem-rejected`, with the specific reason written only to local logs.
-- A paired device is a fully trusted DeepSeek Harness operator and can run tools on the computer; revoke lost devices from the computer.
+- A paired device is a fully trusted DeepSeek Harness operator and can run tools on the computer; if a phone is lost, change the account password and turn off LAN access.
 - The mobile gateway proxies requests as a local DSH operator and supports `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, and `DELETE` on ordinary plugin routes; writes still require a paired Session, exact Origin, and CSRF validation. Third-party plugins must not treat the upstream loopback Host as proof that the client is physically local to the computer.
 - The LAN gateway listens only while Mobile Access is enabled; with it off, DSH keeps running normally on the computer.
 

@@ -70,7 +70,7 @@ export interface PersistentDeviceAuthorization {
 }
 
 /** Why a persistent-device removal is durably committed. */
-export type DeviceRemovalReason = 'revoked' | 'reset'
+export type DeviceRemovalReason = 'revoked'
 
 /** Safe device metadata returned by the loopback administration API. */
 export interface DeviceSummary {
@@ -483,22 +483,6 @@ export class AccessController {
         this.emitDevicesRemoved([deviceId], 'revoked')
       }
       return true
-    })
-  }
-
-  /** Remove every persistent credential and terminate every active Session. */
-  async resetDevices(): Promise<void> {
-    this.requireInitialized()
-    await this.exclusive(async () => {
-      const removedIds = this.devices.map(device => device.id)
-      await this.store.save(this.snapshot([]))
-      this.devices = []
-      this.pairingWindow = undefined
-      try {
-        for (const key of [...this.sessions.keys()]) this.removeSession(key, 'revoked')
-      } finally {
-        this.emitDevicesRemoved(removedIds, 'reset')
-      }
     })
   }
 

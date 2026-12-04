@@ -517,12 +517,10 @@ describe('authenticated client module selection', () => {
     expect(await setup.view(setup.second)).toMatchObject({ excludedClientModules: ['dependent'] })
   })
 
-  it('also clears an offline device on the real admin revoke route and preserves unrelated shared records on reset', async () => {
+  it('also clears an offline device on the real admin revoke route', async () => {
     const setup = await fixture()
     await setup.request(path, setup.first, { excludedClientModules: ['feature'] })
     await setup.request(path, setup.second, { excludedClientModules: ['dependent'] })
-    const otherGatewayDevice = 'c'.repeat(32)
-    await setup.preferences.configure(['feature'], otherGatewayDevice, async () => undefined)
     setup.gateway.access.logout(setup.gateway.access.authorizeSession(setup.first.sessionToken))
     const route = setup.gateway.localAdminRoute()
     const admin = createServer((incoming, response) => { void route.handler(incoming, response) })
@@ -546,9 +544,6 @@ describe('authenticated client module selection', () => {
     expect(await post('/api/mobile-access/devices/revoke', { deviceId: setup.first.deviceId })).toBe(200)
     expect(await setup.preferences.read(setup.first.deviceId)).toMatchObject({ source: 'plugin', excludedClientModules: [] })
     expect(await setup.preferences.read(setup.second.deviceId)).toMatchObject({ source: 'device', excludedClientModules: ['dependent'] })
-    expect(await post('/api/mobile-access/devices/reset', { confirm: true })).toBe(200)
-    expect(await setup.preferences.read(setup.second.deviceId)).toMatchObject({ source: 'plugin', excludedClientModules: [] })
-    expect(await setup.preferences.read(otherGatewayDevice)).toMatchObject({ source: 'device', excludedClientModules: ['feature'] })
   })
 
   it.each(['caller', 'gateway', 'admin'] as const)('aborts catalog reads and awaits upstream teardown when the %s closes', async cancelledBy => {

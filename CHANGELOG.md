@@ -7,6 +7,10 @@ Notable changes are recorded here. GitHub Releases provide the downloadable pack
 - **Tailscale Funnel works on macOS, and the plugin no longer carries three binaries.** The Funnel helper used to ship inside the plugin tarball for Windows x64, Linux x64 and Linux arm64, which made the package 74.6 MB unpacked — and made macOS support impossible, because two more helpers would have added another 40 MB. Each target is now its own optional npm package (`dsh-mobile-funnel-<platform>-<arch>`) that npm selects by `os`/`cpu`, so an install carries exactly one helper; the plugin's unpacked size drops to 9.2 MB, and macOS x64/arm64 are supported for the first time. The helpers are built from the same `native/funnel-host` sources with the same Go toolchain flags, so the existing three are byte-identical to what shipped before. The plugin does not reproduce the binaries itself: it resolves its platform's package, whose binaries live in this repository under `packages/funnel-*`.
 
 
+## 0.8.19 - 2026-12-04
+
+- **The computer's device list is read-only.** A phone connected over both LAN and the relay carried one authorization per origin, so the same phone appeared as several rows with the same name and nearly identical expiry. Rows are now grouped by phone name, and the list shows only those names: the expiry text, the per-row **Revoke** button, and the separate **Clear all devices** button with its admin route are removed. Lost phones are handled from the account side by changing the password and turning off LAN access.
+
 ## Windows 0.1.2-alpha - 2026-11-25
 
 - **Update in place.** "Check for updates" now finishes the job instead of only saying a newer version exists: it downloads that release's installer, shows progress with a cancel button, verifies the SHA-256 against the published checksum, starts the installer, and exits so the files can be replaced. A checksum that does not match deletes the download and never runs it. The installer is told to install into the directory the client is already running from, because letting it use the default path would leave `data\` — and every pairing — behind in the old folder.

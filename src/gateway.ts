@@ -4742,17 +4742,6 @@ export class MobileAccessGateway {
             sendJson(response, 200, { revoked: true }, false)
             return
           }
-          if (request.method === 'POST' && target.decodedPathname === `${prefix}/devices/reset`) {
-            const body = await readJsonObject(request, MAX_CONTROL_BODY_BYTES)
-            if (body.confirm !== true) throw new HttpError(400, 'bad_request')
-            const removed = this.access.listDevices().map(device => device.id)
-            await this.access.resetDevices()
-            await this.clientModulePreferences.removeDevices(removed).catch(() => {
-              process.emitWarning('Unable to remove revoked device client preferences', { code: 'DSH_MOBILE_PREFERENCE_CLEANUP_FAILED' })
-            })
-            sendJson(response, 200, { reset: true }, false)
-            return
-          }
           throw new HttpError(404, 'not_found')
         } catch (error) {
           const mapped = mapError(error)

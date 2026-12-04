@@ -162,18 +162,13 @@ export class ClientModulePreferenceStore {
   }
 
   /** Remove exactly the revoked device's record without evaluating its obsolete graph. */
-  removeDevice(deviceId: string): Promise<void> {
-    return this.removeDevices([deviceId])
-  }
-
-  /** Remove an explicit set of revoked identities, not every record in the shared store. */
-  async removeDevices(deviceIds: readonly string[]): Promise<void> {
-    for (const deviceId of deviceIds) deviceKey(deviceId)
+  async removeDevice(deviceId: string): Promise<void> {
+    deviceKey(deviceId)
     await this.initialize()
     await this.exclusive(async () => {
-      if (!deviceIds.some(id => this.value.devices[id] !== undefined)) return
+      if (this.value.devices[deviceId] === undefined) return
       const devices = { ...this.value.devices }
-      for (const deviceId of deviceIds) delete devices[deviceId]
+      delete devices[deviceId]
       await this.save({ ...this.value, devices })
     })
   }
