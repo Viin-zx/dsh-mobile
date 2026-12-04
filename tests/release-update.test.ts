@@ -16,7 +16,7 @@ import {
 
 const temporaryDirectories: string[] = []
 const bundledApp = JSON.parse(readFileSync(new URL('../apps/mobile/release.json', import.meta.url), 'utf8')) as { readonly version: string; readonly versionCode: number; readonly releaseTag: string }
-const bundledApkUrl = `https://github.com/saya-ch/dsh-mobile/releases/download/${bundledApp.releaseTag}/dsh-mobile-android-v${bundledApp.version}.apk`
+const bundledApkUrl = `https://mauwork-dl.zrshuiwu.com/updates/android/dsh-mobile-android-v${bundledApp.version}.apk`
 
 afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map(directory => rm(directory, { recursive: true, force: true })))
@@ -38,7 +38,7 @@ function releaseFetch(version: string, appVersion = bundledApp.version, releaseT
         headers: { 'content-type': 'application/json' },
       })
     }
-    if (url === 'https://raw.githubusercontent.com/saya-ch/dsh-mobile/main/apps/mobile/release.json') {
+    if (url === 'https://mauwork-dl.zrshuiwu.com/updates/android/latest.json') {
       return Response.json({ version: appVersion, versionCode: bundledApp.versionCode, releaseTag })
     }
     return new Response('', { status: 503 })
@@ -57,7 +57,7 @@ function notesFetch(version: string): typeof globalThis.fetch {
         headers: { 'content-type': 'application/json' },
       })
     }
-    if (url === 'https://raw.githubusercontent.com/saya-ch/dsh-mobile/main/apps/mobile/release.json') {
+    if (url === 'https://mauwork-dl.zrshuiwu.com/updates/android/latest.json') {
       return Response.json({ version, versionCode: bundledApp.versionCode, releaseTag: `v${version}` })
     }
     return new Response('', { status: 503 })
@@ -65,7 +65,7 @@ function notesFetch(version: string): typeof globalThis.fetch {
 }
 
 describe('profile-local release updates', () => {
-  it('does not wait for optional APK sizes and attaches only positive integer asset sizes', async () => {
+  it('does not wait for the optional APK size probe and attaches the published byte size', async () => {
     let finishAssets!: (response: Response) => void
     let requested = false
     const base = releaseFetch('0.9.0')
@@ -73,7 +73,7 @@ describe('profile-local release updates', () => {
       profileDirectory: undefined,
       installedVersion: '0.7.0',
       fetch: async (input, init) => {
-        if (String(input) === `https://api.github.com/repos/saya-ch/dsh-mobile/releases/tags/${bundledApp.releaseTag}`) {
+        if (String(input) === bundledApkUrl && init?.method === 'HEAD') {
           requested = true
           return new Promise<Response>(resolve => {
             finishAssets = resolve
@@ -88,8 +88,7 @@ describe('profile-local release updates', () => {
       expect(requested).toBe(true)
       expect(status.androidDownloadUrl).toBe(bundledApkUrl)
       expect(status.androidCompatBytes).toBeUndefined()
-      finishAssets(Response.json({ assets: [null, 4, { name: `dsh-mobile-android-v${bundledApp.version}.apk`, size: -1 },
-        { name: `dsh-mobile-android-v${bundledApp.version}.apk`, size: 1234 }] }))
+      finishAssets(new Response('', { status: 200, headers: { 'content-length': '1234' } }))
       await vi.waitFor(async () => expect((await manager.status()).androidCompatBytes).toBe(1234))
     } finally { await manager.dispose() }
   })
@@ -98,7 +97,7 @@ describe('profile-local release updates', () => {
     let observed: AbortSignal | null | undefined
     const base = releaseFetch('0.9.0')
     const manager = new PluginReleaseManager({ profileDirectory: undefined, fetch: async (input, init) => {
-      if (String(input) === `https://api.github.com/repos/saya-ch/dsh-mobile/releases/tags/${bundledApp.releaseTag}`) {
+      if (String(input) === bundledApkUrl && init?.method === 'HEAD') {
         observed = init?.signal
         return new Promise<Response>((_resolve, reject) => observed?.addEventListener('abort', () => reject(observed?.reason), { once: true }))
       }
@@ -178,12 +177,33 @@ describe('profile-local release updates', () => {
     await expect(manager.status()).resolves.toMatchObject({
       latestVersion: newerPluginVersion,
       androidVersion: bundledApp.version,
-      androidDownloadUrl: `https://github.com/saya-ch/dsh-mobile/releases/download/${releaseTag}/dsh-mobile-android-v${bundledApp.version}.apk`,
+      androidDownloadUrl: bundledApkUrl,
     })
   })
 
-  it('does not downgrade the bundled App download when the raw descriptor is stale', async () => {
-    const manager = new PluginReleaseManager({ profileDirectory: undefined, fetch: releaseFetch('0.6.2', '0.2.2') })
+  it.each([
+    'https://mauwork-dl.zrshuiwu.com/updates/android/dsh-mobile-android-v0.6.1.apk',
+    'https://evil.example/updates/android/dsh-mobile-android-v0.6.1.apk',
+  ])('trusts only release-bucket compatibility URLs from the manifest: %s', async published => {
+    const fetcher: typeof globalThis.fetch = vi.fn(async input => {
+      if (String(input).includes('updates/android/latest.json')) {
+        return Response.json({ version: '0.6.1', versionCode: 77, releaseTag: 'android-v0.6.1', files: { compatibility: published } })
+      }
+      if (String(input).includes('registry.npmjs.org')) return Response.json({ version: '0.6.2' })
+      return new Response('', { status: 404 })
+    })
+    const manager = new PluginReleaseManager({ profileDirectory: undefined, fetch: fetcher })
+    await expect(manager.status()).resolves.toMatchObject({
+      androidVersion: '0.6.1',
+      androidDownloadUrl: 'https://mauwork-dl.zrshuiwu.com/updates/android/dsh-mobile-android-v0.6.1.apk',
+    })
+  })
+
+  it('does not downgrade the bundled App download when the release manifest is stale', async () => {
+    const [major, minor, patch] = bundledApp.version.split('.').map(Number)
+    const staleVersion = patch! > 0 ? `${major}.${minor}.${patch! - 1}` : `${major}.${minor}.${patch!}`
+    if (staleVersion === bundledApp.version) return
+    const manager = new PluginReleaseManager({ profileDirectory: undefined, fetch: releaseFetch('0.6.2', staleVersion) })
     await expect(manager.status()).resolves.toMatchObject({ androidVersion: bundledApp.version, androidDownloadUrl: bundledApkUrl })
   })
 
@@ -205,7 +225,7 @@ describe('profile-local release updates', () => {
     { version: '9007199254740992.0.0', versionCode: 77, releaseTag: 'v9007199254740992.0.0' },
   ])('rejects invalid remote metadata and keeps the verified bundled App instead of inventing a plugin APK: %j', async payload => {
     const fetcher: typeof globalThis.fetch = vi.fn(async input => {
-      if (String(input).includes('raw.githubusercontent.com')) return Response.json(payload)
+      if (String(input).includes('updates/android/latest.json')) return Response.json(payload)
       if (String(input).includes('registry.npmjs.org')) return Response.json({ version: '0.6.2' })
       return Response.json({ tag_name: 'v0.6.2', draft: false, prerelease: false, assets: [] })
     })
@@ -213,9 +233,9 @@ describe('profile-local release updates', () => {
     await expect(manager.status()).resolves.toMatchObject({ androidVersion: bundledApp.version, androidDownloadUrl: bundledApkUrl })
   })
 
-  it.each([404, 503])('keeps the bundled App when the descriptor returns HTTP %s and never looks up a plugin latest APK', async statusCode => {
+  it.each([404, 503])('keeps the bundled App when the manifest returns HTTP %s and never looks up a plugin latest APK', async statusCode => {
     const fetcher: typeof globalThis.fetch = vi.fn(async input => {
-      if (String(input).includes('raw.githubusercontent.com')) return new Response('', { status: statusCode })
+      if (String(input).includes('updates/android/latest.json')) return new Response('', { status: statusCode })
       if (String(input).includes('registry.npmjs.org')) return Response.json({ version: '0.6.2' })
       return new Response('', { status: 404 })
     })
@@ -367,7 +387,7 @@ describe('profile-local release updates', () => {
       if (String(input).includes('registry.npmjs.org')) {
         return new Response(JSON.stringify({ version: '0.3.3' }), { status: 200 })
       }
-      throw new Error('github unavailable')
+      throw new Error('release bucket unavailable')
     }) as unknown as typeof globalThis.fetch
     const manager = new PluginReleaseManager({
       profileDirectory: directory,

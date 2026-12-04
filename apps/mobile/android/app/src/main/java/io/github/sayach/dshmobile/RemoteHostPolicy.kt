@@ -17,9 +17,13 @@ internal object RemoteHostPolicy {
     private val cloudflaredSuffixes = listOf(
         ".trycloudflare.com",
     )
+    /** Mauwork's account relay publishes each computer under this domain. */
+    private val mauworkRelaySuffixes = listOf(
+        ".relay.zrshuiwu.com",
+    )
     private val supportedSuffixes = listOf(
         ".ts.net",
-    ) + cpolarSuffixes + cloudflaredSuffixes
+    ) + cpolarSuffixes + cloudflaredSuffixes + mauworkRelaySuffixes
 
     /** Returns whether the host belongs to a supported remote tunnel provider. */
     fun isSupported(host: String): Boolean {

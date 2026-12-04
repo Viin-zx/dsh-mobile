@@ -1,6 +1,7 @@
 package io.github.sayach.dshmobile
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -15,6 +16,23 @@ class PairingScanPolicyTest {
 
         assertEquals(AccessMode.LAN, target?.mode)
         assertEquals("https://192.168.1.20:3443", target?.connection?.origin?.serialized)
+    }
+
+    @Test
+    fun selectsLanForPrivateLinksEvenFromTheRemoteFlow() {
+        // The link names a concrete private origin; the current screen must not
+        // turn it into an unparseable scan.
+        val target = PairingScanPolicy.parse(pairingLink("192.168.1.20:3443"), AccessMode.REMOTE)
+
+        assertEquals(AccessMode.LAN, target?.mode)
+    }
+
+    @Test
+    fun selectsRemoteForMauworkRelayLinksFromTheLanFlow() {
+        val target = PairingScanPolicy.parse(pairingLink("prod-abc123.relay.zrshuiwu.com:10555"), AccessMode.LAN)
+
+        assertEquals(AccessMode.REMOTE, target?.mode)
+        assertEquals("https://prod-abc123.relay.zrshuiwu.com:10555", target?.connection?.origin?.serialized)
     }
 
     @Test
@@ -64,11 +82,12 @@ class PairingScanPolicyTest {
     }
 
     @Test
-    fun rejectsDocumentationIpv4FromTheRemoteFlow() {
-        // TEST-NET addresses are not globally routable and can never be a VPS endpoint.
-        // (The LAN flow still treats unknown literals as ordinary non-remote hosts.)
+    fun neverSelectsDocumentationIpv4AsRemote() {
+        // TEST-NET addresses are not globally routable and can never be a VPS endpoint,
+        // so the link's concrete origin keeps them off the remote path.
         for (host in listOf("192.0.2.1", "198.51.100.7", "203.0.113.10")) {
-            assertNull(PairingScanPolicy.parse(pairingLink(host), AccessMode.REMOTE))
+            val target = PairingScanPolicy.parse(pairingLink(host), AccessMode.REMOTE)
+            assertFalse(target?.mode == AccessMode.REMOTE)
         }
     }
 

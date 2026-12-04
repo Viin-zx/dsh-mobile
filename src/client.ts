@@ -1,4 +1,5 @@
 import type { ViewerServices } from './mobile-viewer-file-menu.js'
+import { ANDROID_RELEASE_MANIFEST_URL, androidAppApkUrl } from './android-app-download.js'
 import { createElement, type ReactElement, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {
   DIAGNOSTIC_REASON_MESSAGES,
@@ -680,7 +681,6 @@ function MobileBackgroundNotificationRow(): unknown {
 
 const CONTROL_REQUEST_TIMEOUT_MS = 15_000
 const LONG_CONTROL_REQUEST_TIMEOUT_MS = 210_000
-const GITHUB_RELEASES_URL = 'https://github.com/saya-ch/dsh-mobile/releases'
 const CONTROL_PANEL_ID = 'dsh-mobile-control-panel'
 
 export interface ClientReleaseInfo {
@@ -688,7 +688,7 @@ export interface ClientReleaseInfo {
   readonly latestVersion?: string
   readonly androidVersion?: string
   readonly androidDownloadUrl: string
-  /** Published APK byte size resolved from the release assets. */
+  /** Published APK byte size read from the release bucket. */
   readonly androidCompatBytes?: number
   /** Trimmed release notes body for the preview card (best effort). */
   readonly releaseNotes?: string
@@ -705,12 +705,10 @@ function releaseVersion(value: unknown): string | undefined {
 export function clientReleaseInfo(data: Readonly<Record<string, unknown>>): ClientReleaseInfo {
   const latestVersion = releaseVersion(data.latestVersion)
   const androidVersion = releaseVersion(data.androidVersion)
-  const expectedAndroidDownloadUrls = androidVersion === undefined
-    ? []
-    : ['v', 'android-v'].map(prefix => `${GITHUB_RELEASES_URL}/download/${prefix}${androidVersion}/dsh-mobile-android-v${androidVersion}.apk`)
-  const androidDownloadUrl = typeof data.androidDownloadUrl === 'string' && expectedAndroidDownloadUrls.includes(data.androidDownloadUrl)
-    ? data.androidDownloadUrl
-    : GITHUB_RELEASES_URL
+  const expectedAndroidDownloadUrl = androidVersion === undefined ? undefined : androidAppApkUrl(androidVersion)
+  const androidDownloadUrl = expectedAndroidDownloadUrl !== undefined && data.androidDownloadUrl === expectedAndroidDownloadUrl
+    ? expectedAndroidDownloadUrl
+    : ANDROID_RELEASE_MANIFEST_URL
   return {
     updateAvailable: data.updateAvailable === true && latestVersion !== undefined,
     ...(latestVersion === undefined ? {} : { latestVersion }),
@@ -719,6 +717,21 @@ export function clientReleaseInfo(data: Readonly<Record<string, unknown>>): Clie
     ...(typeof data.androidCompatBytes === 'number' && data.androidCompatBytes > 0 ? { androidCompatBytes: data.androidCompatBytes } : {}),
     ...(typeof data.releaseNotes === 'string' && data.releaseNotes !== '' ? { releaseNotes: data.releaseNotes.slice(0, 4000) } : {}),
   }
+}
+
+/** Non-2xx answer from the local admin routes; `status` tells a missing route from a plugin error. */
+class ControlRequestError extends Error {
+  readonly status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+/** Whether the host answered 404, which means this plugin's admin route is not registered yet. */
+function controlRouteMissing(error: unknown): boolean {
+  return error instanceof ControlRequestError && error.status === 404
 }
 
 async function requestJson(
@@ -747,18 +760,18 @@ async function requestJson(
       try {
         parsed = JSON.parse(text)
       } catch {
-        throw new Error(!response.ok
-          ? `HTTP ${String(response.status)} (${path})`
-          : `${controlTranslator()('invalidResponse')} (${path})`)
+        if (!response.ok) throw new ControlRequestError(response.status, `HTTP ${String(response.status)} (${path})`)
+        throw new Error(`${controlTranslator()('invalidResponse')} (${path})`)
       }
       if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new Error(!response.ok
-          ? `HTTP ${String(response.status)} (${path})`
-          : `${controlTranslator()('invalidResponse')} (${path})`)
+        if (!response.ok) throw new ControlRequestError(response.status, `HTTP ${String(response.status)} (${path})`)
+        throw new Error(`${controlTranslator()('invalidResponse')} (${path})`)
       }
       body = parsed as Record<string, unknown>
     }
-    if (!response.ok) throw new Error(typeof body.error === 'string' ? body.error : `HTTP ${String(response.status)}`)
+    if (!response.ok) {
+      throw new ControlRequestError(response.status, typeof body.error === 'string' ? body.error : `HTTP ${String(response.status)}`)
+    }
     return body
   } catch (error) {
     if (controller.signal.aborted && upstreamSignal?.aborted !== true) {
@@ -835,7 +848,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   headerActions.append(updatePlugin, diagnosticsEntry, devicesEntry, phoneEntry, close)
   const releaseNotice = element('p', 'dsh-mobile-control__release-notice'); releaseNotice.hidden = true; releaseNotice.setAttribute('role', 'status'); releaseNotice.setAttribute('aria-live', 'polite')
   const appDownloads = element('div', 'dsh-mobile-control__app-downloads')
-  const appDownload = element('a', 'dsh-mobile-control__app-download'); appDownload.href = GITHUB_RELEASES_URL; appDownload.target = '_blank'; appDownload.rel = 'noopener noreferrer'; appDownload.textContent = t('downloadAndroid'); appDownload.setAttribute('aria-label', t('downloadAndroidAria'))
+  const appDownload = element('a', 'dsh-mobile-control__app-download'); appDownload.href = ANDROID_RELEASE_MANIFEST_URL; appDownload.target = '_blank'; appDownload.rel = 'noopener noreferrer'; appDownload.textContent = t('downloadAndroid'); appDownload.setAttribute('aria-label', t('downloadAndroidAria'))
   appDownloads.append(appDownload)
   const lanView = element('div', 'dsh-mobile-control__view')
   const lanSetup = element('section', 'dsh-mobile-control__lan-setup'); lanSetup.hidden = true
@@ -1227,8 +1240,14 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   const diagnosticsDetailsSummary = element('summary'); diagnosticsDetailsSummary.textContent = t('diagnosticsAdvanced')
   const diagnosticsReport = element('pre', 'dsh-mobile-control__diagnostic-report')
   diagnosticsDetails.append(diagnosticsDetailsSummary, diagnosticsReport)
-  header.append(title, headerActions); actions.append(toggle, pair, linkPair, loopbackPair)
-  lanView.append(lanSetup, lanChange, access, qrBox, lanPairingValidity, status, actions, trustedNetworks, loopbackTunnel)
+  // Account connection is the primary path; the QR code and link remain a
+  // fallback for signed-out or temporary phones, so they stay collapsed.
+  const pairingAdvanced = element('details', 'dsh-mobile-control__details')
+  const pairingAdvancedSummary = element('summary'); pairingAdvancedSummary.textContent = t('pairingAdvanced')
+  const pairingAdvancedHint = element('p', 'dsh-mobile-control__component-note'); pairingAdvancedHint.textContent = t('pairingAdvancedHint')
+  pairingAdvanced.append(pairingAdvancedSummary, pairingAdvancedHint, qrBox, lanPairingValidity, pair, linkPair, loopbackPair)
+  header.append(title, headerActions); actions.append(toggle)
+  lanView.append(lanSetup, lanChange, access, status, actions, pairingAdvanced, trustedNetworks, loopbackTunnel)
   diagnosticsView.append(diagnosticsIntro, diagnosticsSummary, diagnosticsToolbar, diagnosticsFeedback, diagnosticsChecks, wsPathsSection, diagnosticsDetails)
   panel.append(header, releaseNotice, updateCard, appDownloads, lanView, diagnosticsView, devicesView, directoryView); root.append(panel); document.body.append(root)
   // Pairing requests are only listed inside this panel, so a request that arrives
@@ -1564,7 +1583,10 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
       if ('qrSvg' in data) showQr(typeof data.qrSvg === 'string' ? data.qrSvg : '')
       // Generating the LAN pairing code only shows the QR; it no longer copies
       // the plaintext key to the clipboard. Copying stays explicit via the link.
-      if (target === 'key') { status.classList.remove('is-key'); status.textContent = t('qrGenerated'); return }
+      if (target === 'key') {
+        pairingAdvanced.open = true
+        status.classList.remove('is-key'); status.textContent = t('qrGenerated'); return
+      }
       if (value === '') { status.textContent = t('keyGenerationFailed'); return }
       try {
         await navigator.clipboard.writeText(value)
@@ -1579,7 +1601,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
       linkPair.disabled = !running
     })
   }
-  toggle.addEventListener('click', () => { toggle.disabled = true; void controlRequestJson('/api/mobile-access/lan/control', { method: 'POST', body: JSON.stringify({ running: !running }) }).then(render, error => { status.textContent = t('requestFailed', { error: String(error) }) }).finally(() => { toggle.disabled = false }) })
+  toggle.addEventListener('click', () => { toggle.disabled = true; void controlRequestJson('/api/mobile-access/lan/control', { method: 'POST', body: JSON.stringify({ running: !running }) }).then(render, error => { status.textContent = controlRouteMissing(error) ? t('pluginNotActive') : t('requestFailed', { error: String(error) }) }).finally(() => { toggle.disabled = false }) })
   const formatTime = (ms: unknown): string => typeof ms === 'number' ? new Date(ms).toLocaleString(localeTag) : ''
   const renderDevices = (data: Record<string, unknown>): void => {
     const devices = Array.isArray(data.devices) ? data.devices as Record<string, unknown>[] : []
@@ -1942,7 +1964,19 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
   }
   document.addEventListener('pointerdown', dismiss)
   void controlRequestJson('/api/mobile-access/release').then(renderRelease, () => {})
-  void controlRequestJson('/api/mobile-access/lan/control').then(render, error => { status.textContent = t('requestFailed', { error: String(error) }) })
+  // A reinstall briefly unregisters the admin routes; retry once before reporting
+  // that the plugin needs a DSH restart and a page reload.
+  const loadLanControl = (retryOnMissing: boolean): void => {
+    void controlRequestJson('/api/mobile-access/lan/control').then(render, error => {
+      if (lifecycle.signal.aborted) return
+      if (retryOnMissing && controlRouteMissing(error)) {
+        window.setTimeout(() => { if (!lifecycle.signal.aborted) loadLanControl(false) }, 2_500)
+        return
+      }
+      status.textContent = controlRouteMissing(error) ? t('pluginNotActive') : t('requestFailed', { error: String(error) })
+    })
+  }
+  loadLanControl(true)
   const lanPoll = window.setInterval(() => { if (!panel.hidden) renderLanPairingExpiry() }, 1_500)
   const directoryPoll = window.setInterval(() => { if (!panel.hidden && !directoryView.hidden) loadDirectory() }, 3_000)
   const approvalPoll = window.setInterval(loadApprovalPrompt, 5_000)

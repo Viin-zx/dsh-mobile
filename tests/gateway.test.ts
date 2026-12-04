@@ -2432,6 +2432,54 @@ describe('HTTP gateway', () => {
     expect(revoked.status).toBe(200)
   })
 
+  it('builds pairing links on the registered relay origin with a CA-bound key', async () => {
+    const inner = await upstream()
+    const files = await tlsFixtureFiles()
+    const root = new X509Certificate(await readFile(files.root))
+    const instanceId = root.fingerprint256.replaceAll(':', '').toLowerCase()
+    const instance = await gateway(inner.port, {
+      instanceId,
+      pairingCaFile: files.root,
+      tls: { mode: 'provided', certFile: files.leaf, keyFile: files.key, caFile: files.intermediate },
+    })
+    instance.setRelayOrigin('https://prod-abc123.relay.example:10555')
+    const route = instance.localAdminRoute()
+    const adminServer = createServer((incoming, response) => { void route.handler(incoming, response) })
+    const adminPort = await listen(adminServer)
+    cleanups.push(() => closeServer(adminServer))
+    const host = `127.0.0.1:${String(adminPort)}`
+    const opened = await request(adminPort, '/api/mobile-access/pairing/open', {
+      method: 'POST',
+      headers: { host, origin: `http://${host}`, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
+      body: '{}',
+    })
+    expect(opened.status).toBe(201)
+    const pairing = JSON.parse(opened.body) as { token: string; appKey: string; pairUrl: string; appPairUrl: string }
+    const appKey = `dsh2.${instanceId}.${pairing.token}`
+    expect(pairing.appKey).toBe(appKey)
+    expect(pairing.pairUrl).toBe(`https://prod-abc123.relay.example:10555/mobile-access/pair#key=${appKey}`)
+    expect(pairing.appPairUrl).toBe(pairing.pairUrl)
+  })
+
+  it('keeps the legacy key vocabulary on a relay without a pairing CA', async () => {
+    const inner = await upstream()
+    const instance = await gateway(inner.port)
+    instance.setRelayOrigin('https://relay.example:10555')
+    const route = instance.localAdminRoute()
+    const adminServer = createServer((incoming, response) => { void route.handler(incoming, response) })
+    const adminPort = await listen(adminServer)
+    cleanups.push(() => closeServer(adminServer))
+    const host = `127.0.0.1:${String(adminPort)}`
+    const opened = await request(adminPort, '/api/mobile-access/pairing/open', {
+      method: 'POST',
+      headers: { host, origin: `http://${host}`, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
+      body: '{}',
+    })
+    const pairing = JSON.parse(opened.body) as { token: string; appKey: string; pairUrl: string }
+    expect(pairing.appKey).toBe(`dsh1.${instance.config.instanceId}.${pairing.token}`)
+    expect(pairing.pairUrl).toBe(`https://relay.example:10555/mobile-access/pair#instance=${instance.config.instanceId}&token=${pairing.token}`)
+  })
+
   it('reports the pairing deadline and rejects expired, consumed and superseded codes over native HTTP', async () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)
     try {

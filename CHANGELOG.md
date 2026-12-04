@@ -9,6 +9,11 @@ Notable changes are recorded here. GitHub Releases provide the downloadable pack
 
 ## 0.8.19 - 2026-12-04
 
+- **The Android download button points at Mauwork's own bucket.** The panel's "Download latest Android app" link no longer opens GitHub Releases: it follows the release manifest under `https://mauwork-dl.zrshuiwu.com/updates/android/`, and only a bucket URL from that manifest is accepted as the compatibility APK. The displayed size now comes from a `HEAD` request instead of the GitHub asset API.
+- **A reinstall no longer leaves the panel on `HTTP 404`.** While `mobile-access/lan/control` is not registered yet, the panel retries once after 2.5s; if the route stays missing it says the plugin is not active and asks for a DSH restart and page reload instead of showing the raw error.
+- **A pairing QR code now works from outside the LAN.** Once the account directory has registered a relay, the QR code and pairing link use the relay origin with a CA-bound `dsh2` key; before registration they keep the LAN address. The Android app recognizes `*.relay.zrshuiwu.com` as a remote host and takes the transport from the link itself, so a LAN link scanned from the remote screen and a relay link scanned from the LAN screen both connect.
+- **Account connection leads in the panel.** The QR code, pairing link and loopback link now sit in an "Other pairing methods" section that explains signing in to the same account is the recommended path; generating a code expands it automatically.
+- **The phone's My computers page no longer has a scan button.** Scanning stays available from Settings.
 - **The computer's device list is read-only.** A phone connected over both LAN and the relay carried one authorization per origin, so the same phone appeared as several rows with the same name and nearly identical expiry. Rows are now grouped by phone name, and the list shows only those names: the expiry text, the per-row **Revoke** button, and the separate **Clear all devices** button with its admin route are removed. Lost phones are handled from the account side by changing the password and turning off LAN access.
 
 ## Windows 0.1.2-alpha - 2026-11-25

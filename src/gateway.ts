@@ -1921,6 +1921,17 @@ export class MobileAccessGateway {
   }
 
   /**
+   * Origin a pairing link must advertise.
+   *
+   * A phone outside the LAN can only reach the registered relay, so it wins
+   * while configured; the LAN listener stays the fallback before registration.
+   */
+  private pairingTarget(): { readonly origin: string; readonly remote: boolean } {
+    if (this.relayOrigin === undefined) return { origin: this.address().origin, remote: false }
+    return { origin: new URL(this.relayOrigin).origin, remote: true }
+  }
+
+  /**
    * Issue one device credential through the same write path as QR pairing.
    *
    * Account-directory redemption reaches this only after the directory runtime
@@ -4697,14 +4708,15 @@ export class MobileAccessGateway {
             const body = await readJsonObject(request, MAX_CONTROL_BODY_BYTES)
             if (body.ttlMs !== undefined && typeof body.ttlMs !== 'number') throw new HttpError(400, 'bad_request')
             const opened = await this.access.openPairing(body.ttlMs as number | undefined)
+            const target = this.pairingTarget()
             // A self-signed remote entry must never fall back to public-CA trust.
             // dsh2 is not understood by old Android apps, so they fail closed.
-            const requiresRemoteCa = this.config.pairingCaFile !== undefined && !this.config.discovery
+            const requiresRemoteCa = target.remote && this.config.pairingCaFile !== undefined
             const appKey = `dsh${requiresRemoteCa ? '2' : '1'}.${this.config.instanceId}.${opened.token}`
             const fragment = requiresRemoteCa
               ? `key=${appKey}`
               : `instance=${this.config.instanceId}&token=${opened.token}`
-            const pairUrl = `${this.address().origin}/mobile-access/pair#${fragment}`
+            const pairUrl = `${target.origin}/mobile-access/pair#${fragment}`
             const appPairUrl = pairUrl
             // A locally tunnelled phone binds the same port on its own loopback, so the
             // one-time pairing fragment is valid there too; without the opt-in this is

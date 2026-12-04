@@ -1665,10 +1665,6 @@ class MainActivity : Activity() {
         myComputersStatusOwnedByDirectory = false
         myComputersStatusError = false
         screen.header.addView(
-            toolbarTextButton(R.string.my_computers_scan) { openScanner() },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48)).apply { rightMargin = dp(6) },
-        )
-        screen.header.addView(
             toolbarIconButton(R.drawable.ic_refresh, R.string.my_computers_refresh).apply {
                 setOnClickListener { loadMyComputers(manual = true) }
             },
@@ -6503,19 +6499,6 @@ class MainActivity : Activity() {
         textSize = sizeSp
         setTypeface(Typeface.DEFAULT, style)
         setTextColor(getColor(colorResource))
-    }
-
-    /** Compact header action beside the 48dp icon buttons; the label carries the meaning. */
-    private fun toolbarTextButton(textResource: Int, onClick: () -> Unit): Button = Button(this).apply {
-        setText(textResource)
-        isAllCaps = false
-        textSize = 14f
-        minWidth = 0
-        minimumWidth = 0
-        setPadding(dp(12), 0, dp(12), 0)
-        setTextColor(getColor(R.color.app_foreground))
-        background = glassBackground(UiTokens.itemRadius)
-        setOnClickListener { onClick() }
     }
 
     private fun toolbarIconButton(iconResource: Int, labelResource: Int): ImageButton = ImageButton(this).apply {

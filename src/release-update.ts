@@ -5,13 +5,12 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
+import { ANDROID_APP_BASE_URL, ANDROID_RELEASE_MANIFEST_URL, androidAppApkUrl } from './android-app-download.js'
 import { DSH_MOBILE_VERSION } from './version.js'
 
 const PACKAGE_NAME = 'dsh-mobile'
 const NPM_LATEST_URL = 'https://registry.npmjs.org/dsh-mobile/latest'
-const ANDROID_RELEASE_DESCRIPTOR_URL = 'https://raw.githubusercontent.com/saya-ch/dsh-mobile/main/apps/mobile/release.json'
 const GITHUB_RELEASE_API = 'https://api.github.com/repos/saya-ch/dsh-mobile/releases/tags/'
-const GITHUB_RELEASES_URL = 'https://github.com/saya-ch/dsh-mobile/releases'
 const RELEASE_NOTES_MAX_CHARS = 4000
 const STATUS_CACHE_MS = 10 * 60_000
 const REQUEST_TIMEOUT_MS = 8_000
@@ -244,45 +243,46 @@ async function fetchNpmVersion(fetcher: typeof globalThis.fetch): Promise<string
 
 interface AndroidRelease {
   readonly version: string
-  readonly tag: string
   readonly downloadUrl: string
 }
 
-function androidRelease(version: unknown, tag: unknown): AndroidRelease | undefined {
+/** Accept the manifest's compatibility URL only when the release bucket serves it. */
+function releaseBucketApkUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  try {
+    const url = new URL(value)
+    return url.origin === new URL(ANDROID_APP_BASE_URL).origin && url.pathname.startsWith('/updates/android/') && url.pathname.endsWith('.apk')
+      ? value
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function androidRelease(version: unknown, tag: unknown, compatibilityUrl: unknown): AndroidRelease | undefined {
   if (typeof version !== 'string' || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.test(version)
     || parseSemver(version) === undefined || (tag !== `v${version}` && tag !== `android-v${version}`)) return undefined
   return Object.freeze({
     version,
-    tag: tag as string,
-    downloadUrl: `https://github.com/saya-ch/dsh-mobile/releases/download/${tag}/dsh-mobile-android-v${version}.apk`,
+    downloadUrl: releaseBucketApkUrl(compatibilityUrl) ?? androidAppApkUrl(version),
   })
 }
 
-/** Read the published APK byte sizes from the GitHub release assets (best effort). */
+/** Read the published APK byte size from the release bucket (best effort). */
 async function fetchAndroidAssetSizes(
   fetcher: typeof globalThis.fetch,
-  version: string,
-  tag: string,
+  downloadUrl: string,
   signal: AbortSignal,
 ): Promise<{ readonly compatBytes?: number }> {
   try {
-    const response = await fetcher(`${GITHUB_RELEASE_API}${encodeURIComponent(tag)}`, {
-      headers: { accept: 'application/vnd.github+json', 'user-agent': 'dsh-mobile-release-check' },
+    const response = await fetcher(downloadUrl, {
+      method: 'HEAD',
+      headers: { 'user-agent': 'dsh-mobile-release-check' },
       signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
     })
     if (!response.ok) return {}
-    const payload: unknown = await response.json()
-    if (payload === null || typeof payload !== 'object' || !('assets' in payload) || !Array.isArray(payload.assets)) return {}
-    const assets: unknown[] = payload.assets
-    const sizeOf = (name: string): number | undefined => {
-      for (const asset of assets) {
-        if (asset !== null && typeof asset === 'object' && 'name' in asset && asset.name === name
-          && 'size' in asset && typeof asset.size === 'number' && Number.isSafeInteger(asset.size) && asset.size > 0) return asset.size
-      }
-      return undefined
-    }
-    const compatBytes = sizeOf(`dsh-mobile-android-v${version}.apk`)
-    return compatBytes === undefined ? {} : { compatBytes }
+    const size = Number(response.headers.get('content-length'))
+    return Number.isSafeInteger(size) && size > 0 ? { compatBytes: size } : {}
   } catch {
     return {}
   }
@@ -290,16 +290,24 @@ async function fetchAndroidAssetSizes(
 
 function androidReleaseDescriptor(payload: unknown): AndroidRelease | undefined {
   if (typeof payload !== 'object' || payload === null) return undefined
-  const fields = payload as { readonly version?: unknown; readonly releaseTag?: unknown; readonly versionCode?: unknown }
+  const fields = payload as {
+    readonly version?: unknown
+    readonly releaseTag?: unknown
+    readonly versionCode?: unknown
+    readonly files?: unknown
+  }
+  const files = fields.files !== null && typeof fields.files === 'object'
+    ? fields.files as { readonly compatibility?: unknown }
+    : undefined
   return Number.isSafeInteger(fields.versionCode) && Number(fields.versionCode) > 0
-    ? androidRelease(fields.version, fields.releaseTag)
+    ? androidRelease(fields.version, fields.releaseTag, files?.compatibility)
     : undefined
 }
 
 async function fetchAndroidRelease(fetcher: typeof globalThis.fetch): Promise<AndroidRelease | undefined> {
   const fallback = androidReleaseDescriptor(bundledAndroidRelease)
   try {
-    const response = await fetcher(ANDROID_RELEASE_DESCRIPTOR_URL, {
+    const response = await fetcher(ANDROID_RELEASE_MANIFEST_URL, {
       redirect: 'error',
       headers: { accept: 'application/json', 'user-agent': 'dsh-mobile-release-check' },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -546,7 +554,7 @@ export class PluginReleaseManager {
       updateAvailable: updateSupported && comparison === 1,
       updateSupported,
       ...(android === undefined ? {} : { androidVersion: android.version }),
-      androidDownloadUrl: android?.downloadUrl ?? GITHUB_RELEASES_URL,
+      androidDownloadUrl: android?.downloadUrl ?? ANDROID_RELEASE_MANIFEST_URL,
       ...(androidSizes?.compatBytes === undefined ? {} : { androidCompatBytes: androidSizes.compatBytes }),
       ...(releaseNotes === undefined ? {} : { releaseNotes }),
     })
@@ -562,7 +570,7 @@ export class PluginReleaseManager {
 
   private startAssetLookup(android: AndroidRelease): void {
     if (this.assetLookupOwner.signal.aborted || this.assetLookup !== undefined || this.assetSizes?.downloadUrl === android.downloadUrl) return
-    this.assetLookup = fetchAndroidAssetSizes(this.fetcher, android.version, android.tag, this.assetLookupOwner.signal)
+    this.assetLookup = fetchAndroidAssetSizes(this.fetcher, android.downloadUrl, this.assetLookupOwner.signal)
       .then(sizes => {
         if (this.assetLookupOwner.signal.aborted) return
         this.assetSizes = { downloadUrl: android.downloadUrl, ...sizes }

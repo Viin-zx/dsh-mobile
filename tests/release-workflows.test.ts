@@ -137,6 +137,6 @@ describe('independent plugin and Android release workflows', () => {
     expect(commands).toContain('releaseRuntimeClasspath -PirohNative=true')
     expect(commands).toContain('releaseRuntimeClasspath -PirohNative=false')
     const publication = release.jobs['github-release']!.steps.map(step => step.run ?? '').join('\n')
-    expect(publication).toContain('legacy update link serves the compatibility APK')
+    expect(publication).toContain('the compatibility .apk for other devices')
   })
 })
