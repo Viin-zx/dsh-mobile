@@ -90,7 +90,8 @@ describe('directory state store', () => {
   })
 
   it('resolves the DSH home from the environment', () => {
-    expect(resolveDshHome({ DSH_HOME: ' D:/dsh-home ' })).toBe(join('D:/dsh-home'))
+    const configured = join(tmpdir(), 'dsh-home')
+    expect(resolveDshHome({ DSH_HOME: ` ${configured} ` })).toBe(configured)
     expect(resolveDshHome({})).toMatch(/[\\/]\.dsh$/)
   })
 })

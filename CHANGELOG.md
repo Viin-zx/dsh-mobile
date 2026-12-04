@@ -7,7 +7,7 @@ Notable changes are recorded here. GitHub Releases provide the downloadable pack
 - **Tailscale Funnel works on macOS, and the plugin no longer carries three binaries.** The Funnel helper used to ship inside the plugin tarball for Windows x64, Linux x64 and Linux arm64, which made the package 74.6 MB unpacked — and made macOS support impossible, because two more helpers would have added another 40 MB. Each target is now its own optional npm package (`dsh-mobile-funnel-<platform>-<arch>`) that npm selects by `os`/`cpu`, so an install carries exactly one helper; the plugin's unpacked size drops to 9.2 MB, and macOS x64/arm64 are supported for the first time. The helpers are built from the same `native/funnel-host` sources with the same Go toolchain flags, so the existing three are byte-identical to what shipped before. The plugin does not reproduce the binaries itself: it resolves its platform's package, whose binaries live in this repository under `packages/funnel-*`.
 
 
-## 0.8.19 - 2026-12-04
+## 0.8.20 - 2026-12-04
 
 - **The Android download button points at Mauwork's own bucket.** The panel's "Download latest Android app" link no longer opens GitHub Releases: it follows the release manifest under `https://mauwork-dl.zrshuiwu.com/updates/android/`, and only a bucket URL from that manifest is accepted as the compatibility APK. The displayed size now comes from a `HEAD` request instead of the GitHub asset API.
 - **A reinstall no longer leaves the panel on `HTTP 404`.** While `mobile-access/lan/control` is not registered yet, the panel retries once after 2.5s; if the route stays missing it says the plugin is not active and asks for a DSH restart and page reload instead of showing the raw error.
