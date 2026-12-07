@@ -122,6 +122,16 @@ async function main() {
   if (publishedApp.releaseTag !== `v${publishedAppVersion}` && publishedApp.releaseTag !== `android-v${publishedAppVersion}`) {
     throw new Error('Published Android releaseTag must match its version with v or android-v prefix')
   }
+  // The App version line restarted at 0.0.1 for Mauwork; a minimum left at the
+  // upstream App version would reject every Mauwork build at pairing time.
+  const versionSource = await read('src/version.ts')
+  const minimumAppVersion = stableVersion(
+    singleMatch(versionSource, /^\s*export const MINIMUM_ANDROID_APP_VERSION\s*=\s*'([^']+)'\s*$/gm, 'MINIMUM_ANDROID_APP_VERSION'),
+    'MINIMUM_ANDROID_APP_VERSION',
+  )
+  if (compareStableVersions(minimumAppVersion, publishedAppVersion) > 0) {
+    throw new Error(`MINIMUM_ANDROID_APP_VERSION ${minimumAppVersion} must not exceed the published Android App ${publishedAppVersion}`)
+  }
   // versionCode is what Android compares for install ordering; versionName is
   // display only and may deliberately start a new product line (Mauwork 0.0.1).
   if (Number(androidBuild) < publishedApp.versionCode

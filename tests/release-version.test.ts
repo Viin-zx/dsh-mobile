@@ -26,6 +26,7 @@ function releasedFiles(): Record<string, string> {
     'package.json': JSON.stringify({ version }),
     'package-lock.json': JSON.stringify({ version, packages: { '': { version } } }),
     'apps/mobile/android/app/build.gradle.kts': `applicationId = "io.github.sayach.dshmobile"\nversionName = "${version}"\nversionCode = 76\n`,
+    'src/version.ts': "export const MINIMUM_ANDROID_APP_VERSION = '0.5.0'\n",
     'apps/mobile/release.json': JSON.stringify({ version, versionCode: 76, releaseTag: `v${version}` }),
     'CHANGELOG.md': `# Changelog\n\n## ${version} - 2026-10-07\n`,
     'README.md': `# DSH Mobile\n\n> **当前正式版本：${version}**。\n\n[App](${apkLink})\n[更新](${releaseLink})\n`,
@@ -84,6 +85,30 @@ describe('release version and documentation gate', () => {
       'apps/mobile/android/app/build.gradle.kts': 'versionName = "0.5.7"\nversionCode = 77\n',
     })
     expect(result.status).toBe(0)
+  })
+
+  it('accepts a minimum Android App version the published App satisfies', async () => {
+    const result = await check({
+      'src/version.ts': `export const MINIMUM_ANDROID_APP_VERSION = '${version}'\n`,
+    })
+    expect(result.status).toBe(0)
+  })
+
+  it('rejects a minimum Android App version newer than the published App', async () => {
+    const result = await check({
+      'src/version.ts': "export const MINIMUM_ANDROID_APP_VERSION = '0.5.7'\n",
+    })
+    expect(result.status).toBe(1)
+    expect(result.output).toContain(`MINIMUM_ANDROID_APP_VERSION 0.5.7 must not exceed the published Android App ${version}`)
+  })
+
+  it('rejects a malformed or missing minimum Android App version', async () => {
+    const malformed = await check({ 'src/version.ts': "export const MINIMUM_ANDROID_APP_VERSION = '0.5'\n" })
+    expect(malformed.status).toBe(1)
+    expect(malformed.output).toContain('MINIMUM_ANDROID_APP_VERSION must be a stable numeric SemVer')
+    const missing = await check({ 'src/version.ts': '' })
+    expect(missing.status).toBe(1)
+    expect(missing.output).toContain('MINIMUM_ANDROID_APP_VERSION must appear exactly once')
   })
 
   it('keeps prerelease plugin package versions independent of a stable Android release', async () => {
