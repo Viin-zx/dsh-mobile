@@ -7,6 +7,16 @@ Notable changes are recorded here. GitHub Releases provide the downloadable pack
 - **Tailscale Funnel works on macOS, and the plugin no longer carries three binaries.** The Funnel helper used to ship inside the plugin tarball for Windows x64, Linux x64 and Linux arm64, which made the package 74.6 MB unpacked — and made macOS support impossible, because two more helpers would have added another 40 MB. Each target is now its own optional npm package (`dsh-mobile-funnel-<platform>-<arch>`) that npm selects by `os`/`cpu`, so an install carries exactly one helper; the plugin's unpacked size drops to 9.2 MB, and macOS x64/arm64 are supported for the first time. The helpers are built from the same `native/funnel-host` sources with the same Go toolchain flags, so the existing three are byte-identical to what shipped before. The plugin does not reproduce the binaries itself: it resolves its platform's package, whose binaries live in this repository under `packages/funnel-*`.
 
 
+## 0.8.23 - 2026-12-07
+
+- **The account-directory page no longer carries a Refresh button.** Opening the page loads it and a visible page refreshes every three seconds, so the button repeated a read that already happens; re-registering, renaming and approving still update the page immediately.
+- **The LAN setup completion message names Mauwork.** "Restart DSH once" now says "Restart Mauwork once", matching the name the desktop app displays.
+
+## Android 0.0.4 - 2026-12-07
+
+- **设置页选完立即回显。** 画中画、应用图标、同电脑自动连接在底部选择面板里改完后，设置页对应行的值立即更新（读屏描述同步），不必退出重进设置页。
+- **经中继扫码配对不再被 TLS 主机名拦住。** 受管监听证书只带局域网地址，中继域名本来就不在证书 SAN 里，旧校验把主机名不匹配当成失败，中继扫码会在握手阶段被拒。现在以配对密钥里固定的 CA 指纹作为电脑身份：WebView 的 `SSL_IDMISMATCH` 与 `SSL_UNTRUSTED` 只在叶子证书确由该 CA 签发时放行，原生 HTTP（启动信息、鉴权、事件流、下载）也由固定 CA 认证并跳过不适用的主机名匹配。安装包继续使用 Mauwork 发布签名（`versionCode 100`），0.0.3 用户可直接覆盖安装。
+
 ## 0.8.22 - 2026-12-07
 
 - **The Mobile Access panel closes when you sign out.** The panel is mounted outside the shell frame, so the full-screen login gate could not cover it and it stayed on top of the login page after sign-out or an expired session. It now follows the same account stream as the login gate and closes itself, including the pending pairing-approval prompt.
