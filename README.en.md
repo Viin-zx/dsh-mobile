@@ -28,7 +28,7 @@
   <a href="#compatibility">Compatibility</a> ·
   <a href="docs/README.md">Documentation</a> ·
   <a href="#contributors">Contributors</a> ·
-  <a href="https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.23">Release notes</a> ·
+  <a href="https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.24">Release notes</a> ·
   <a href="README.md">简体中文</a>
 </p>
 
@@ -36,7 +36,7 @@
 >
 > **Using an iPhone or iPad?** Use Safari or [add Mauwork to your Home Screen as a web app (PWA)](<#iphone-and-ipad-home-screen-web-app-pwa>)—no native iOS download needed.
 >
-> **Current stable release: 0.8.23**. The account-directory page no longer carries a manual Refresh button: it loads when opened and refreshes every three seconds while visible, and re-registering, renaming and approvals still update it immediately. The LAN setup completion message now asks you to restart Mauwork. The plugin and the Android app update independently; Android app 0.0.4 is the current stable build — settings choices now show their new value immediately, and pairing through the account relay no longer fails the TLS hostname check. Since 0.0.1 the app uses the Mauwork signing identity (an App from the earlier line must be uninstalled once; signing in again restores its computer list). [Plugin update and download](https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.23) · [Full changelog](CHANGELOG.md).
+> **Current stable release: 0.8.24**. Pairing no longer rejects the current App as too old: the plugin now declares Mauwork App 0.0.1, the first App release, as its minimum, so Android app 0.0.4 pairs directly. The plugin and the Android app update independently; Android app 0.0.4 is the current stable build — settings choices now show their new value immediately, and pairing through the account relay no longer fails the TLS hostname check. Since 0.0.1 the app uses the Mauwork signing identity (an App from the earlier line must be uninstalled once; signing in again restores its computer list). [Plugin update and download](https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.24) · [Full changelog](CHANGELOG.md).
 >
 > **Version policy**: from plugin **0.6.2** the Android app and plugin ship as independent releases (the app was still 0.6.1 then), and the app has used its own version numbers since app **0.6.2**. Their numbers do not need to match, and a plugin update does not imply an app update. The app icon can be switched from the Paired computers settings; it does not affect versions or pairings. [Compatibility notes](#compatibility).
 >

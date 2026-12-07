@@ -33,7 +33,7 @@
   <a href="#兼容性">兼容性</a> ·
   <a href="docs/README.md">文档</a> ·
   <a href="#贡献者">贡献者</a> ·
-  <a href="https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.23">更新记录</a> ·
+  <a href="https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.24">更新记录</a> ·
   <a href="README.en.md">English</a>
 </p>
 
@@ -41,7 +41,7 @@
 >
 > **使用 iPhone 或 iPad？** 可以用 Safari 访问，或[添加到主屏幕作为 Web App（PWA）使用](<#iphone-与-ipad主屏幕-web-apppwa>)，无需下载原生 iOS App。
 >
-> **当前正式版本：0.8.23**。账号目录页移除了手动「刷新」按钮：打开页面即加载，可见时每 3 秒自动刷新，重新登记、改名和审批后也会立即更新。局域网配置完成提示改为重启 Mauwork。插件与 Android App 独立更新；Android App 0.0.4 为当前正式版：设置页选项选完立即回显，经中继扫码配对不再被 TLS 主机名校验拦住。App 自 0.0.1 起使用 Mauwork 自有签名（旧签名版本需卸载一次后重装，账号登录会恢复电脑列表）。[插件更新与下载](https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.23) · [完整更新记录](CHANGELOG.md)。
+> **当前正式版本：0.8.24**。修复了插件把正式 App 误判为版本过低的问题：最低支持的 App 版本改为 Mauwork 首发版 0.0.1，Android App 0.0.4 可以直接配对。插件与 Android App 独立更新；Android App 0.0.4 为当前正式版：设置页选项选完立即回显，经中继扫码配对不再被 TLS 主机名校验拦住。App 自 0.0.1 起使用 Mauwork 自有签名（旧签名版本需卸载一次后重装，账号登录会恢复电脑列表）。[插件更新与下载](https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.24) · [完整更新记录](CHANGELOG.md)。
 >
 > **版本说明**：自插件 **0.6.2** 起，Android App 与插件改为独立发布（当时 App 仍为 0.6.1）；App 自 0.6.2 起使用独立编号，版本号无需一致；插件升级不代表 App 需要同步升级。App 图标可在设置中更换，不影响版本与配对。[兼容说明](#兼容性)。
 >

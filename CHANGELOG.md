@@ -7,6 +7,10 @@ Notable changes are recorded here. GitHub Releases provide the downloadable pack
 - **Tailscale Funnel works on macOS, and the plugin no longer carries three binaries.** The Funnel helper used to ship inside the plugin tarball for Windows x64, Linux x64 and Linux arm64, which made the package 74.6 MB unpacked — and made macOS support impossible, because two more helpers would have added another 40 MB. Each target is now its own optional npm package (`dsh-mobile-funnel-<platform>-<arch>`) that npm selects by `os`/`cpu`, so an install carries exactly one helper; the plugin's unpacked size drops to 9.2 MB, and macOS x64/arm64 are supported for the first time. The helpers are built from the same `native/funnel-host` sources with the same Go toolchain flags, so the existing three are byte-identical to what shipped before. The plugin does not reproduce the binaries itself: it resolves its platform's package, whose binaries live in this repository under `packages/funnel-*`.
 
 
+## 0.8.24 - 2026-12-07
+
+- **Pairing no longer rejects the current Android App as too old.** The gateway metadata kept the upstream minimum of Android App 0.2.2 after Mauwork's App version line restarted at 0.0.1, so every Mauwork build, including 0.0.4, compared lower and pairing stopped at the "update the App first" message. The declared minimum is now 0.0.1, the first Mauwork App release, and the release gate rejects a minimum newer than the published App.
+
 ## 0.8.23 - 2026-12-07
 
 - **The account-directory page no longer carries a Refresh button.** Opening the page loads it and a visible page refreshes every three seconds, so the button repeated a read that already happens; re-registering, renaming and approving still update the page immediately.
