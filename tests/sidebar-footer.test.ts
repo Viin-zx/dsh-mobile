@@ -64,6 +64,33 @@ class FakeDocument extends EventTarget {
   querySelector(selector: string): FakeElement | null { return this.querySelectorAll(selector)[0] ?? null }
 }
 
+/** Account stream the Host would push; tests decide when a view or expiry arrives. */
+class FakeAccountStream {
+  private readonly items: unknown[] = []
+  private waiting: ((result: IteratorResult<unknown>) => void) | undefined
+
+  push(item: unknown): void {
+    const waiting = this.waiting
+    if (waiting === undefined) { this.items.push(item); return }
+    this.waiting = undefined
+    waiting({ value: item, done: false })
+  }
+
+  [Symbol.asyncIterator](): AsyncIterator<unknown> {
+    return {
+      next: () => {
+        const item = this.items.shift()
+        if (item !== undefined) return Promise.resolve({ value: item, done: false })
+        return new Promise(resolve => { this.waiting = resolve })
+      },
+    }
+  }
+}
+
+const flushMicrotasks = async (): Promise<void> => {
+  for (let turn = 0; turn < 8; turn++) await Promise.resolve()
+}
+
 interface TriggerProps {
   'aria-expanded': boolean
   'aria-controls': string
@@ -84,7 +111,18 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function installFooter(locale = 'en-US', hostname = 'localhost') {
+interface FakeAccount {
+  watch(signal: AbortSignal): AsyncIterable<unknown>
+  watchExpiry(signal: AbortSignal): AsyncIterable<unknown>
+}
+
+function fakeAccount(): { account: FakeAccount, views: FakeAccountStream, expiry: FakeAccountStream } {
+  const views = new FakeAccountStream()
+  const expiry = new FakeAccountStream()
+  return { account: { watch: () => views, watchExpiry: () => expiry }, views, expiry }
+}
+
+function installFooter(locale = 'en-US', hostname = 'localhost', account?: FakeAccount) {
   vi.useFakeTimers()
   const document = new FakeDocument()
   document.documentElement.lang = locale
@@ -113,6 +151,12 @@ function installFooter(locale = 'en-US', hostname = 'localhost') {
       if (remove !== undefined) cleanup.push(remove)
     },
     get: () => ({ isLoopback: true }),
+    inject(services: readonly string[], callback: (context: never) => () => void) {
+      if (services.join() !== 'remote,remote.mioAccount' || account === undefined) return { dispose: () => {} }
+      const open = callback as unknown as (context: { remote: { mioAccount: FakeAccount } }) => (() => void) | undefined
+      const dispose = open({ remote: { mioAccount: account } })
+      return { dispose: dispose ?? (() => {}) }
+    },
     slots: {
       inject: injectSlot,
       register(options, component) {
@@ -278,6 +322,30 @@ describe('desktop Mobile Access footer', () => {
     rail.button.dispatchEvent(new Event('click'))
     expect(panel?.hidden).toBe(true)
     expect(rail.button.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('closes the open panel when the account leaves the signed-in state', async () => {
+    const { account, views, expiry } = fakeAccount()
+    const footer = installFooter('en-US', 'localhost', account)
+    const { button } = footer.mount(true)
+    button.dispatchEvent(new Event('click'))
+    const panel = footer.document.querySelector('.dsh-mobile-control__panel')
+    expect(panel?.hidden).toBe(false)
+
+    views.push({ status: 'signed-in' })
+    await flushMicrotasks()
+    expect(panel?.hidden).toBe(false)
+
+    views.push({ status: 'signed-out' })
+    await flushMicrotasks()
+    expect(panel?.hidden).toBe(true)
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+
+    button.dispatchEvent(new Event('click'))
+    expect(panel?.hidden).toBe(false)
+    expiry.push('session-expired')
+    await flushMicrotasks()
+    expect(panel?.hidden).toBe(true)
   })
 
   it('keeps the LAN view mounted in the panel so local network setup is reachable', () => {

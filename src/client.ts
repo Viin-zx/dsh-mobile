@@ -61,6 +61,8 @@ interface ClientContext {
   /** Public Cordis child lifecycle; optional so minimal harness contexts without the navigation feature stay valid. */
   inject?(services: readonly MobilePushNavigationService[], callback: (context: ClientNavigationContext) => (() => void) | undefined): { dispose(): unknown }
   inject?(services: readonly ['sidebarRight', 'remote', 'remote.workspaceFiles', 'connection'], callback: (context: ViewerServices) => (() => void)): { dispose(): unknown }
+  /** Optional account stream: desktop surfaces must leave with the signed-in state. */
+  inject?(services: readonly ['remote', 'remote.mioAccount'], callback: (context: MobileAccountWatchContext) => (() => void) | undefined): { dispose(): unknown }
   slots: {
     inject(key: string, callback: () => (() => void)): () => void
     register<Props>(options: { name: string; id: string; order?: number; priority?: number; label?: string }, component: (props: Props) => unknown): () => void
@@ -76,6 +78,16 @@ interface ClientNavigationContext {
   readonly sessions: { readonly list: { getSnapshot(): { readonly phase: string; readonly byId: Readonly<Record<string, unknown>>; readonly ids: readonly string[] }; subscribe(listener: () => void): () => void } }
   readonly workspaces: { readonly list: { getSnapshot(): { readonly phase: string; readonly items: readonly unknown[] }; subscribe(listener: () => void): () => void } }
   readonly uiWorkspace: { openSession(sessionId: string): void }
+}
+
+/** Account Remote face consumed to follow the signed-in state; absent on harnesses without it. */
+interface MobileAccountWatchContext {
+  readonly remote: {
+    readonly mioAccount?: {
+      watch?(signal: AbortSignal): AsyncIterable<unknown>
+      watchExpiry?(signal: AbortSignal): AsyncIterable<unknown>
+    }
+  }
 }
 
 interface MobileConnectionHandle {
@@ -818,7 +830,7 @@ export function localizedDiagnosticEntryCopy(
   return { detail, action }
 }
 
-function installControl(): { remove: () => void; toggle: () => void; isOpen: () => boolean } {
+function installControl(ctx: ClientContext): { remove: () => void; toggle: () => void; isOpen: () => boolean } {
 
   const locale = selectedMobileControlLocale()
   const localeTag = locale === 'it' ? 'it-IT' : locale === 'zh' ? 'zh-CN' : 'en-US'
@@ -1734,6 +1746,28 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
       renderApprovalPrompt(parseDirectoryStatus(data).approvals)
     }, () => { hideApprovalPrompt() })
   }
+  // This panel is mounted on the body, outside the shell seat the login gate
+  // covers, so it must close itself when the account leaves the signed-in state.
+  const accountLifetime = new AbortController()
+  const closeOnSignOut = (stream: AsyncIterable<unknown>): void => {
+    void (async () => {
+      try {
+        for await (const view of stream) {
+          const status = view !== null && typeof view === 'object' ? (view as { status?: unknown }).status : undefined
+          if (status === 'signed-in') continue
+          setOpen(false)
+          hideApprovalPrompt()
+        }
+      } catch { /* a lost account stream is not evidence of sign-out */ }
+    })()
+  }
+  const accountWatch = ctx.inject?.(['remote', 'remote.mioAccount'], ({ remote }) => {
+    const account = remote.mioAccount
+    if (account?.watch === undefined) return undefined
+    closeOnSignOut(account.watch(accountLifetime.signal))
+    if (account.watchExpiry !== undefined) closeOnSignOut(account.watchExpiry(accountLifetime.signal))
+    return () => { accountLifetime.abort() }
+  })
   const submitDirectoryRename = (): void => {
     if (directoryRenameBusy) return
     const name = directoryRenameInput.value.trim()
@@ -1992,7 +2026,7 @@ function installControl(): { remove: () => void; toggle: () => void; isOpen: () 
     }, () => { /* gateway unreachable; dot keeps its last state */ })
   }
   const wsBlockedPoll = window.setInterval(pollWsBlocked, 20_000)
-  return { remove: () => { lifecycle.abort(); window.clearInterval(lanPoll); window.clearInterval(directoryPoll); window.clearInterval(approvalPoll); window.clearInterval(wsBlockedPoll); document.removeEventListener('pointerdown', dismiss); root.remove() }, toggle: () => { setOpen(panel.hidden !== false) }, isOpen: () => !panel.hidden }
+  return { remove: () => { lifecycle.abort(); accountWatch?.dispose(); window.clearInterval(lanPoll); window.clearInterval(directoryPoll); window.clearInterval(approvalPoll); window.clearInterval(wsBlockedPoll); document.removeEventListener('pointerdown', dismiss); root.remove() }, toggle: () => { setOpen(panel.hidden !== false) }, isOpen: () => !panel.hidden }
 }
 
 function mobileRequest(path: string, init: RequestInit = {}): Promise<Response> {
@@ -3610,7 +3644,7 @@ export function apply(ctx: ClientContext): void {
       }
     }
     const removeControl = installDshLanguageBoundSurface(() => {
-      const control = installControl()
+      const control = installControl(ctx)
       const triggerLocale = selectedMobileControlLocale()
       const t = controlTranslator(triggerLocale)
       const disposeSlot = ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register<{ wide: boolean }>(
