@@ -956,6 +956,8 @@ class MainActivity : Activity() {
     private fun setPageContent(root: View, depth: Int = pageDepth.coerceAtLeast(0), animate: Boolean = true) {
         detachConnectionWaitingView()
         cancelBackdropAnimators()
+        // The settings rows do not survive a page change, so their value labels must not either.
+        settingsValueViews.clear()
         setContentView(root)
         attachConnectionWaitingView()
         if (animate) playPageTransition(root, depth) else pageDepth = depth
@@ -1180,6 +1182,9 @@ class MainActivity : Activity() {
         refreshDeviceStatuses(devices)
     }
 
+    /** Value labels of the settings screen on show, so a choice made in a sheet updates its row. */
+    private val settingsValueViews = mutableMapOf<Int, TextView>()
+
     /**
      * Settings page: two labelled groups, each row carrying an icon, the current
      * value and a chevron, so the user reads state without opening anything.
@@ -1198,13 +1203,7 @@ class MainActivity : Activity() {
         setupBackAction = ::showMyComputers
 
         val iconValue = getString(iconShortLabelResource(currentAppIcon()))
-        val sameHostValue = getString(
-            when (sameHostMode()) {
-                SameHostSwitchMode.MANUAL -> R.string.same_host_manual
-                SameHostSwitchMode.CONFIRM -> R.string.same_host_detect
-                else -> R.string.same_host_enable
-            },
-        )
+        val sameHostValue = getString(sameHostLabelResource())
 
         // Account, scan fallback and build identity: settings is the one place a user
         // can reach them without hunting for the header person icon.
@@ -2144,6 +2143,7 @@ class MainActivity : Activity() {
             if (pictureInPictureEnabled()) 1 else 0,
         ) { which ->
             preferences.edit().putBoolean(PREFERENCE_PICTURE_IN_PICTURE, which == 1).apply()
+            refreshSettingsValue(R.string.picture_in_picture_title, getString(pictureInPictureLabelResource()))
         }
     }
 
@@ -2291,19 +2291,21 @@ class MainActivity : Activity() {
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT),
         )
         if (value.isNotEmpty()) {
+            val valueView = TextView(this@MainActivity).apply {
+                text = value
+                textSize = UiTokens.captionSp
+                setTextColor(getColor(R.color.app_secondary))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.END
+            }
             addView(
-                TextView(this@MainActivity).apply {
-                    text = value
-                    textSize = UiTokens.captionSp
-                    setTextColor(getColor(R.color.app_secondary))
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    gravity = Gravity.END
-                },
+                valueView,
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginStart = dp(UiTokens.gapSm)
                 },
             )
+            settingsValueViews[titleResource] = valueView
             addView(
                 ImageView(this@MainActivity).apply {
                     setImageResource(R.drawable.ic_chevron_right)
@@ -2314,6 +2316,17 @@ class MainActivity : Activity() {
             )
         }
         setOnClickListener { onClick() }
+    }
+
+    /**
+     * A choice sheet closes before its listener runs, so the row behind it is still
+     * the one the user just changed and has to show the new value immediately.
+     */
+    private fun refreshSettingsValue(titleResource: Int, value: String) {
+        val valueView = settingsValueViews[titleResource] ?: return
+        valueView.text = value
+        (valueView.parent as? View)?.contentDescription =
+            getString(R.string.settings_row_accessibility, getString(titleResource), value)
     }
 
     /** Bottom action that opens the add-computer sheet. */
@@ -3238,6 +3251,7 @@ class MainActivity : Activity() {
                 }
             }
             preferences.edit().putString(PREFERENCE_APP_ICON, icon).apply()
+            refreshSettingsValue(R.string.icon_settings, getString(iconShortLabelResource(icon)))
             Toast.makeText(this, R.string.icon_settings_saved, Toast.LENGTH_SHORT).show()
         } catch (error: Exception) {
             // Package-manager failure is reported without persisting an unconfirmed selection.
@@ -4865,6 +4879,11 @@ class MainActivity : Activity() {
     private var sameHostObservedWifi: Boolean? = null
     private fun sameHostMode() = SameHostSwitchMode.resolve(preferences.getString("same_host_mode", null),
         preferences.getBoolean("automatic_same_host", false))
+    private fun sameHostLabelResource(): Int = when (sameHostMode()) {
+        SameHostSwitchMode.MANUAL -> R.string.same_host_manual
+        SameHostSwitchMode.CONFIRM -> R.string.same_host_detect
+        else -> R.string.same_host_enable
+    }
     private fun automaticSameHost() = sameHostMode() != SameHostSwitchMode.MANUAL
 
     private fun showSameHostSettings() {
@@ -4920,6 +4939,7 @@ class MainActivity : Activity() {
 
     private fun saveSameHostMode(mode: Int) {
         preferences.edit().putString("same_host_mode", SameHostSwitchMode.entries[mode].name).apply()
+        refreshSettingsValue(R.string.same_host_title, getString(sameHostLabelResource()))
         sameHostGate.invalidate()
         sameHostProbeCancellation?.cancel()
         sameHostProbeCancellation = null
