@@ -1224,10 +1224,9 @@ function installControl(ctx: ClientContext): { remove: () => void; toggle: () =>
   const directoryRename = element('button', 'dsh-mobile-control__secondary'); directoryRename.type = 'button'; directoryRename.textContent = t('directoryRenameAction')
   directoryRenameRow.append(directoryRenameInput, directoryRename)
   const directoryActions = element('div', 'dsh-mobile-control__manage-row')
-  const directoryRefreshButton = element('button', 'dsh-mobile-control__manage'); directoryRefreshButton.type = 'button'; directoryRefreshButton.textContent = t('directoryRefresh')
   const directoryReAddButton = element('button', 'dsh-mobile-control__manage'); directoryReAddButton.type = 'button'; directoryReAddButton.textContent = t('directoryReAdd'); directoryReAddButton.hidden = true
   const directoryLeaveButton = element('button', 'dsh-mobile-control__manage is-danger'); directoryLeaveButton.type = 'button'; directoryLeaveButton.textContent = t('directoryLeave'); directoryLeaveButton.hidden = true
-  directoryActions.append(directoryRefreshButton, directoryReAddButton, directoryLeaveButton)
+  directoryActions.append(directoryReAddButton, directoryLeaveButton)
   const directoryApprovalsTitle = element('h3', 'dsh-mobile-control__section-title'); directoryApprovalsTitle.textContent = t('directoryApprovalsTitle')
   const directoryApprovalsList = element('div', 'dsh-mobile-control__devices')
   directoryView.append(directoryIntro, directoryStatusCard, directoryFeedback, directoryRenameRow, directoryActions, directoryApprovalsTitle, directoryApprovalsList)
@@ -1715,7 +1714,6 @@ function installControl(ctx: ClientContext): { remove: () => void; toggle: () =>
       directoryApprovalsList.replaceChildren()
     })
   }
-  directoryRefreshButton.addEventListener('click', () => { loadDirectory() })
   /** Pending approvals outside the open panel; the oldest request wins the prompt. */
   const hideApprovalPrompt = (): void => {
     approvalPrompt.hidden = true

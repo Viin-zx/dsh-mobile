@@ -12,7 +12,7 @@ const PAGE_KEYS = [
   'directoryPhaseRemoved', 'directoryPhaseBlocked', 'directoryPhaseUnknown', 'directoryReason',
   'directoryDeviceName', 'directorySubdomain', 'directoryPublicUrl', 'directoryRelay',
   'directoryRelayConnected', 'directoryRelayDisconnected', 'directoryOrigins',
-  'directoryFingerprint', 'directoryLastHeartbeat', 'directoryRefresh',
+  'directoryFingerprint', 'directoryLastHeartbeat',
   'directoryRenameTitle', 'directoryRenamePlaceholder', 'directoryRenameAction',
   'directoryRenameDone', 'directoryRenameInvalid',
   'directoryApprovalsTitle', 'directoryApprovalsEmpty', 'directoryApprovalMeta',
