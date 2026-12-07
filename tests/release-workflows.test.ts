@@ -86,7 +86,13 @@ describe('independent plugin and Android release workflows', () => {
     try {
       await mkdir(join(root, 'release-assets'))
       await writeFile(join(root, 'release-assets', 'dsh-mobile-android-release.json'), JSON.stringify({ version: '0.6.1', versionCode: 77, releaseTag }))
-      const result = spawnSync(process.execPath, ['--input-type=module', '-e', source!], { cwd: root, encoding: 'utf8', timeout: 10_000, windowsHide: true })
+      const result = spawnSync(process.execPath, ['--input-type=module', '-e', source!], {
+        cwd: root,
+        encoding: 'utf8',
+        timeout: 10_000,
+        windowsHide: true,
+        env: { ...process.env, GITHUB_REPOSITORY: 'saya-ch/dsh-mobile' },
+      })
       if (result.error) throw result.error
       expect(result.signal).toBeNull()
       expect(result.status).toBe(0)
