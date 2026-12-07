@@ -4,14 +4,14 @@
 
 DeepSeek Harness is the display name of this community-maintained Android WebView app. It opens the plugin's authenticated HTTPS page rather than bundling another DSH frontend. The app and mobile browsers receive the same DSH features and computer-side mobile customizations.
 
-The current stable app is **0.0.3** (build 99). The plugin and the app update separately, and **a plugin update usually does not require reinstalling the app**. See the [0.0.3 changes](#003-update).
+The current stable app is **0.0.4** (build 100). The plugin and the app update separately, and **a plugin update usually does not require reinstalling the app**. See the [0.0.4 changes](#004-update).
 
 This APK supports Android 10 or later. iPhone and iPad use the [Safari Home Screen web app and optional Web Push](../../docs/WEB_PUSH.en.md), not this Android package; no native iOS app is distributed.
 
 ## Install and pair
 
 1. Install and enable the plugin using the [project quick start](../../README.en.md#quick-start). Complete LAN setup from the command line or the computer's **Mobile Access** panel.
-2. Install from [GitHub Releases](https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.3). **The compatibility build is fine for normal use**; you only need the full `-iroh.apk` when the computer side has the experimental iroh channel enabled. Either build installs over an earlier Mauwork build and keeps its pairings. An App from the upstream release line has a different signature: uninstall it once (signing in again restores its computer list), then install — otherwise **do not uninstall the app or clear its data**, that loses pairings.
+2. Install from [GitHub Releases](https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.4). **The compatibility build is fine for normal use**; you only need the full `-iroh.apk` when the computer side has the experimental iroh channel enabled. Either build installs over an earlier Mauwork build and keeps its pairings. An App from the upstream release line has a different signature: uninstall it once (signing in again restores its computer list), then install — otherwise **do not uninstall the app or clear its data**, that loses pairings.
 3. On the computer, generate a pairing key/link under **Mobile Access → Local network**, or configure a remote provider and generate its remote pairing QR code. In the app, choose the matching connection mode and scan or paste the link.
 4. Name the computer. The app stores each LAN or remote pairing as its own record. The phone does not need a cpolar, Cloudflare or Tailscale app.
 
@@ -37,6 +37,10 @@ The **Paired computers** list shows names, connection types, addresses, reachabi
 Page zoom changes the whole page and is separate from per-address text preferences. App-only actions are shown only when the native bridge supports them. Native screens follow the Android system language in Simplified Chinese, English or Italian; webpage copy follows DSH's selected locale. DSH does not currently expose Italian.
 
 Deleting a local record removes its saved token and pinned CA, not the computer's authorization or every short-lived WebView cookie. To cut off access immediately, change the account password and turn off LAN access on the computer. A full Android clear-app-data reset removes all pairings and web data and is not a normal reconnection step.
+
+## 0.0.4 update
+
+Settings choices now show their new value immediately: after choosing Picture-in-picture, App icon or Automatic same-computer connection in the bottom sheet, the row behind it updates in place, including its accessibility description, instead of waiting for the next visit to Settings. Scanning a pairing code that goes through the account relay also no longer fails the TLS hostname check: the managed listener certificate names only LAN addresses, so the app treats the pinned pairing CA fingerprint carried by the pairing key as the computer's identity. WebView certificate callbacks (`SSL_UNTRUSTED` and `SSL_IDMISMATCH`) proceed only when the served leaf verifies against that CA, and native HTTPS (bootstrap, authentication, event stream, downloads) authenticates through the same pinned CA without the inapplicable hostname match. Build 100 installs over 0.0.3.
 
 ## 0.0.3 update
 
@@ -246,10 +250,11 @@ Native builds also include the JVM TLS verifier matching `native/Cargo.lock`, fr
 
 Current-source Debug builds use package `io.github.sayach.dshmobile.debug` with a `-debug` version suffix. They install beside the official App with separate storage and pairings. They do not upgrade or migrate an older unsuffixed Debug installation; preserve that app and its data rather than uninstalling or clearing it to switch packages. Release builds keep `io.github.sayach.dshmobile` and the established signer.
 
-The verified stable release is [Android 0.0.3](https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.3), build 99. The compatibility and full APKs each have a matching `.sha256` asset. Both public downloads use the Mauwork signing identity and package `io.github.sayach.dshmobile`; an App from the earlier upstream line must be uninstalled once before installing. Earlier release history belongs in [CHANGELOG](../../CHANGELOG.md).
+The verified stable release is [Android 0.0.4](https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.4), build 100. The compatibility and full APKs each have a matching `.sha256` asset. Both public downloads use the Mauwork signing identity and package `io.github.sayach.dshmobile`; an App from the earlier upstream line must be uninstalled once before installing. Earlier release history belongs in [CHANGELOG](../../CHANGELOG.md).
 
 ## Acceptance and known limits
 
+- Both public App 0.0.4 APKs were downloaded from the download bucket's bound domain after publication and re-verified: compatibility 2,098,005 B with no native libraries, full 30,230,900 B carrying only the arm64-v8a/x86_64 iroh transport, both signed by `b3cf8f296df3278f41a81b038b1314453c256b2f12477dcbc58c281ebf709d74` at `versionCode 100` / `versionName 0.0.4`, with `.sha256` sidecars matching. The tagged tree passed `npm run verify` and the Android JVM unit tests, and the release workflow's pinned-certificate check passed for both APKs. No on-device install run was made for this build.
 - Both public App 0.0.3 APKs were downloaded from the download bucket's bound domain after publication and re-verified: compatibility 2,098,285 B with no native libraries, full 30,230,900 B carrying only the arm64-v8a/x86_64 iroh transport, both signed by `b3cf8f296df3278f41a81b038b1314453c256b2f12477dcbc58c281ebf709d74` at `versionCode 99` / `versionName 0.0.3`, with `.sha256` sidecars matching and the OSS copies byte-identical to the GitHub assets. The version gate passed on the tagged commit, and the release workflow's pinned-certificate check passed for both APKs. No on-device install run was made for this build.
 - Both public App 0.0.2 APKs were downloaded from the download bucket's bound domain after publication and re-verified: compatibility 2,098,769 B with no native libraries, full 30,230,900 B carrying only the arm64-v8a/x86_64 iroh transport, both signed by `b3cf8f296df3278f41a81b038b1314453c256b2f12477dcbc58c281ebf709d74` at `versionCode 98` / `versionName 0.0.2`, with `.sha256` sidecars matching the OSS copies. The tagged tree passed its local version and signature tests before tagging, and the release workflow's pinned-certificate check passed for both APKs. No on-device install run was made for this build.
 - Both public App 0.8.3 APKs were downloaded and re-verified after publication: compatibility 2,003,905 B with no native libraries, full 30,128,200 B carrying only the arm64-v8a/x86_64 iroh transport, both signed by `f46bbee7dbe47d18f49f95f940e1d368f0b79bd8ad9d15d488337fba51e92e87` at `versionCode 96` / `versionName 0.8.3` with matching `.sha256` assets. The tagged tree passed `npm run verify`, `lintDebug` (0 errors) and 615 Android unit tests. No on-device install run was made for this build.

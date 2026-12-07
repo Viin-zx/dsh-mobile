@@ -4,14 +4,14 @@
 
 DeepSeek Harness 是这个社区维护的 Android WebView App 的显示名称。它直接打开插件提供的已认证 HTTPS 页面，不打包另一套 DSH 前端；App 与手机浏览器获得相同的 DSH 功能，以及电脑端配置的移动页面定制。
 
-当前正式 App 为 **0.0.3**；构建号为 99。插件和 App 各自更新，**升级插件一般不需要重装 App**。此次改进见 [0.0.3 更新](#003-更新)。
+当前正式 App 为 **0.0.4**；构建号为 100。插件和 App 各自更新，**升级插件一般不需要重装 App**。此次改进见 [0.0.4 更新](#004-更新)。
 
 此 APK 支持 Android 10 及以上系统。iPhone 和 iPad 使用 [Safari 主屏幕 Web App 与可选网页推送](../../docs/WEB_PUSH.md)，不安装 Android 包；本项目不分发原生 iOS App。
 
 ## 安装与配对
 
 1. 按[项目快速开始](../../README.md#快速开始)安装并启用插件。局域网配置可通过命令行或电脑端的 **移动访问** 面板完成。
-2. 从 [GitHub Releases](https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.3) 下载安装。**平时用兼容版就行**；只有电脑端开了实验性 iroh 通道，才需要完整版 `-iroh.apk`。两个包都可在 Mauwork 旧版上直接覆盖并保留配对；从上游签名版本过来则签名不同，需先卸载一次（重新登录会恢复电脑列表）再安装——除此之外**不要卸载旧版或清除数据**，那会丢配对。
+2. 从 [GitHub Releases](https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.4) 下载安装。**平时用兼容版就行**；只有电脑端开了实验性 iroh 通道，才需要完整版 `-iroh.apk`。两个包都可在 Mauwork 旧版上直接覆盖并保留配对；从上游签名版本过来则签名不同，需先卸载一次（重新登录会恢复电脑列表）再安装——除此之外**不要卸载旧版或清除数据**，那会丢配对。
 3. 在电脑 **移动访问 → 局域网访问** 中生成密钥／配对链接，或配置远程通道并生成远程配对二维码。在 App 选择对应方式，扫码或粘贴链接。
 4. 为电脑命名。每条局域网或远程配对单独保存；手机无需安装 cpolar、Cloudflare 或 Tailscale App。
 
@@ -37,6 +37,10 @@ DeepSeek Harness 是这个社区维护的 Android WebView App 的显示名称。
 页面缩放影响整个网页，与按地址保存的文字偏好不同。App 专属操作只在原生 Bridge 支持时显示。原生页面跟随 Android 系统语言，支持简体中文、英文和意大利文；网页跟随 DSH 选择的语言，当前 DSH 尚未提供意大利语。
 
 删除本机记录会移除保存的设备令牌和固定 CA，不等于撤销电脑授权或清除所有 WebView 短期 Cookie。需要立即终止访问时，请修改账号密码并关闭电脑的局域网访问。Android“清除应用数据”会删除全部配对和网页数据，不是普通重连的处理步骤。
+
+## 0.0.4 更新
+
+设置页选项选完立即回显：画中画、应用图标、同电脑自动连接在底部选择面板里改完后，设置页对应行当场更新（含读屏描述），不必退出重进设置页。经账号中继扫码配对也不再被 TLS 主机名拦住：受管监听证书只带局域网地址，App 现在把配对密钥里固定的 CA 指纹当作电脑身份——WebView 的 `SSL_UNTRUSTED` 与 `SSL_IDMISMATCH` 只在叶子证书确由该 CA 签发时放行，原生 HTTPS（启动信息、鉴权、事件流、下载）也经同一固定 CA 认证并跳过不适用的主机名匹配。构建号 100，可直接覆盖 0.0.3。
 
 ## 0.0.3 更新
 
@@ -246,10 +250,11 @@ Set-Location apps/mobile/android
 
 当前源码的 Debug 构建使用包名 `io.github.sayach.dshmobile.debug` 与 `-debug` 版本后缀，可与正式 App 并存，存储和配对彼此独立。它不会升级或迁移旧版无后缀 Debug 应用；切换包名时应保留旧应用和数据，不要为此卸载或清除。Release 构建继续使用 `io.github.sayach.dshmobile` 与既定正式签名。
 
-已核验的正式版本为 [Android 0.0.3](https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.3)，构建 99。兼容版与完整版分别附有对应的 `.sha256` 校验文件；两个公开下载均使用 Mauwork 发布签名及包名 `io.github.sayach.dshmobile`，从上游版本过来的 App 需先卸载一次再安装。旧版本历史集中在 [CHANGELOG](../../CHANGELOG.md)。
+已核验的正式版本为 [Android 0.0.4](https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.4)，构建 100。兼容版与完整版分别附有对应的 `.sha256` 校验文件；两个公开下载均使用 Mauwork 发布签名及包名 `io.github.sayach.dshmobile`，从上游版本过来的 App 需先卸载一次再安装。旧版本历史集中在 [CHANGELOG](../../CHANGELOG.md)。
 
 ## 验收与已知限制
 
+- App 0.0.4 的两份公开 APK 在发布后经下载 bucket 绑定的自定义域名重新下载核验：兼容版 2,098,005 B 且不含原生库，完整版 30,230,900 B 只携带 arm64-v8a/x86_64 两个 iroh 传输库，均由 `b3cf8f296df3278f41a81b038b1314453c256b2f12477dcbc58c281ebf709d74` 签名，`versionCode 100` / `versionName 0.0.4`，`.sha256` 资产一致。打 tag 的代码树通过 `npm run verify` 与 Android JVM 单元测试，发布 workflow 对两个包的固定证书校验也通过。本版未做真机安装验证。
 - App 0.0.3 的两份公开 APK 在发布后经下载 bucket 绑定的自定义域名重新下载核验：兼容版 2,098,285 B 且不含原生库，完整版 30,230,900 B 只携带 arm64-v8a/x86_64 两个 iroh 传输库，均由 `b3cf8f296df3278f41a81b038b1314453c256b2f12477dcbc58c281ebf709d74` 签名，`versionCode 99` / `versionName 0.0.3`，`.sha256` 资产一致，OSS 副本与 GitHub 资产逐字节相同。打 tag 前版本门禁通过，发布 workflow 对两个包的固定证书校验也通过。本版未做真机安装验证。
 - App 0.0.2 的两份公开 APK 在发布后经下载 bucket 绑定的自定义域名重新下载核验：兼容版 2,098,769 B 且不含原生库，完整版 30,230,900 B 只携带 arm64-v8a/x86_64 两个 iroh 传输库，均由 `b3cf8f296df3278f41a81b038b1314453c256b2f12477dcbc58c281ebf709d74` 签名，`versionCode 98` / `versionName 0.0.2`，`.sha256` 资产与 OSS 上的副本一致。打 tag 前本地版本与签名测试通过，发布 workflow 对两个包的固定证书校验也通过。本版未做真机安装验证。
 - App 0.8.3 的两份公开 APK 在发布后重新下载核验：兼容版 2,003,905 B 且不含原生库，完整版 30,128,200 B 只携带 arm64-v8a/x86_64 两个 iroh 传输库，均由 `f46bbee7dbe47d18f49f95f940e1d368f0b79bd8ad9d15d488337fba51e92e87` 签名，`versionCode 96` / `versionName 0.8.3`，`.sha256` 资产一致。打 tag 的代码树通过 `npm run verify`、`lintDebug`（0 errors）与 615 个 Android 单元测试。本版未做真机安装验证。
