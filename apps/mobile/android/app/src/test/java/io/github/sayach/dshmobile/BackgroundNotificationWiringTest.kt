@@ -30,7 +30,7 @@ class BackgroundNotificationWiringTest {
         val service = source("java/io/github/sayach/dshmobile/BackgroundNotificationService.kt")
         val activity = source("java/io/github/sayach/dshmobile/MainActivity.kt")
         assertTrue(service.contains("NativeAuthClient.renew"))
-        assertTrue(service.contains("PinnedTls.socketFactory"))
+        assertTrue(service.contains("PinnedTls.applyTo"))
         assertTrue(service.contains("\"/mobile-access/background-events\""))
         assertTrue(service.contains("__Host-dsh_ma_session"))
         assertTrue(service.contains("TaskNotificationPublisher.post"))

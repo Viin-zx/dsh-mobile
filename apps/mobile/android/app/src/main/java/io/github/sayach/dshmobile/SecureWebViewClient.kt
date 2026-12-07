@@ -16,16 +16,24 @@ import android.webkit.RenderProcessGoneDetail
 import java.io.ByteArrayInputStream
 import java.security.cert.X509Certificate
 
-/** A matching secure authority alone cannot authorize an untrusted certificate callback. */
+/**
+ * A matching secure authority alone cannot authorize a certificate callback.
+ *
+ * The pinned pairing CA is the computer's identity. A relay subdomain never
+ * appears in the managed listener leaf, so Chromium reports SSL_IDMISMATCH there
+ * and SSL_UNTRUSTED on the LAN address; both proceed only when the served leaf
+ * verifies against that pinned CA.
+ */
 internal fun acceptsPinnedWebViewSslError(
     origin: GatewayOrigin,
     caCertificate: ByteArray?,
     primaryError: Int,
     url: String,
     leaf: X509Certificate?,
-): Boolean = caCertificate != null && primaryError == SslError.SSL_UNTRUSTED
+): Boolean = caCertificate != null
+    && primaryError in setOf(SslError.SSL_UNTRUSTED, SslError.SSL_IDMISMATCH)
     && GatewayUrlPolicy.isPinnedAuthority(origin, url)
-    && PinnedTls.acceptsWebViewLeaf(origin, caCertificate, leaf)
+    && PinnedTls.acceptsWebViewLeaf(caCertificate, leaf)
 
 /** Categories of main-frame failures that need a native recovery surface. */
 internal enum class LoadFailure {

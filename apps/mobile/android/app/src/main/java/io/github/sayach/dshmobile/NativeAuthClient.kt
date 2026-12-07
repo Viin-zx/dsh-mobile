@@ -225,6 +225,10 @@ internal object NativeAuthClient {
         val timeouts = nativeAuthTimeouts(origin.host)
         return withCancellableNativeConnection(connection, cancellation) {
             connection.sslSocketFactory = socketFactory
+            // A relay hostname never appears in the managed leaf (plan §12.3). The bootstrap
+            // response is authenticated by the CA fingerprint carried in the pairing key, and
+            // a caller supplying a trusted CA has already pinned it.
+            connection.hostnameVerifier = PinnedTls.hostnameVerifier
             connection.connectTimeout = timeouts.bootstrapConnectMs
             connection.readTimeout = timeouts.bootstrapReadMs
             connection.instanceFollowRedirects = false
@@ -266,7 +270,7 @@ internal object NativeAuthClient {
                     val trust = DirectoryServerTrust.LeafFingerprint(leafFingerprint)
                     connection.sslSocketFactory = DirectoryTls.socketFactory(trust)
                     DirectoryTls.hostnameVerifier(trust)?.let { connection.hostnameVerifier = it }
-                } else if (caCertificate != null) connection.sslSocketFactory = PinnedTls.socketFactory(caCertificate)
+                } else if (caCertificate != null) PinnedTls.applyTo(connection, caCertificate)
                 connection.requestMethod = "POST"
                 connection.connectTimeout = budget.authConnectMs
                 connection.readTimeout = budget.authReadMs

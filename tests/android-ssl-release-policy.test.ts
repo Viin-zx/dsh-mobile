@@ -11,9 +11,9 @@ describe('Android pinned SSL release wiring', () => {
 
   it.each([
     'caCertificate != null',
-    'primaryError == SslError.SSL_UNTRUSTED',
+    'primaryError in setOf(SslError.SSL_UNTRUSTED, SslError.SSL_IDMISMATCH)',
     'GatewayUrlPolicy.isPinnedAuthority(origin, url)',
-    'PinnedTls.acceptsWebViewLeaf(origin, caCertificate, leaf)',
+    'PinnedTls.acceptsWebViewLeaf(caCertificate, leaf)',
     'acceptsPinnedWebViewSslError(origin, caCertificate, error.primaryError,',
     'error.url, error.certificate.x509Certificate)',
     'if (pinned)',

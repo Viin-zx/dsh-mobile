@@ -32,8 +32,8 @@ class PinnedWebViewSslPolicyTest {
         assertFalse(acceptsPinnedWebViewSslError(origin, ca, SslError.SSL_UNTRUSTED, url, null))
         assertFalse(acceptsPinnedWebViewSslError(origin, ca, SslError.SSL_UNTRUSTED, url,
             TestCertificates.certificate(TestCertificates.leafForeignIssuer)))
-        val mismatched = requireNotNull(GatewayOrigin.parse("https://other.example.test:3443"))
-        assertFalse(acceptsPinnedWebViewSslError(mismatched, ca, SslError.SSL_UNTRUSTED,
+        // The failing URL must still name the pinned origin; the CA pin cannot excuse another host.
+        assertFalse(acceptsPinnedWebViewSslError(origin, ca, SslError.SSL_UNTRUSTED,
             "wss://other.example.test:3443/api/remote.mux", leaf))
     }
 
@@ -47,8 +47,22 @@ class PinnedWebViewSslPolicyTest {
     }
 
     @Test
+    fun thePinnedCaIdentifiesTheComputerBehindARelaySubdomainTheLeafNeverNames() {
+        val relay = requireNotNull(GatewayOrigin.parse("https://relay.example.test:3443"))
+        for (error in listOf(SslError.SSL_UNTRUSTED, SslError.SSL_IDMISMATCH)) {
+            assertTrue(acceptsPinnedWebViewSslError(relay, ca, error,
+                "https://relay.example.test:3443/", leaf))
+            assertTrue(acceptsPinnedWebViewSslError(relay, ca, error,
+                "wss://relay.example.test:3443/api/remote.mux", leaf))
+        }
+        assertFalse(acceptsPinnedWebViewSslError(relay, ca, SslError.SSL_IDMISMATCH,
+            "wss://relay.example.test:3443/api/remote.mux",
+            TestCertificates.certificate(TestCertificates.leafForeignIssuer)))
+    }
+
+    @Test
     fun rejectsOtherSslFailuresEvenWithTheRightPin() {
-        for (error in listOf(SslError.SSL_EXPIRED, SslError.SSL_NOTYETVALID, SslError.SSL_IDMISMATCH,
+        for (error in listOf(SslError.SSL_EXPIRED, SslError.SSL_NOTYETVALID,
             SslError.SSL_DATE_INVALID, SslError.SSL_INVALID, -1)) {
             assertFalse(acceptsPinnedWebViewSslError(origin, ca, error,
                 "wss://gateway.example.test:3443/api/remote.mux", leaf))

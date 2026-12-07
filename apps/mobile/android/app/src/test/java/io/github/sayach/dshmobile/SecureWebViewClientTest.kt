@@ -61,53 +61,38 @@ class SecureWebViewClientTest {
         assertTrue(timeout.indexOf("document.shouldTimeout(") < timeout.indexOf("view.stopLoading()"))
     }
 
-    // `onReceivedSslError` proceeds only when a CA is pinned, the error is SSL_UNTRUSTED, the
-    // failing URL keeps the exact origin, and `PinnedTls.acceptsWebViewLeaf` accepts the leaf.
-    // The last two legs are locked here for the self-signed passthrough entry; the decision itself
-    // is `handler.proceed()` on true and `handler.cancel()` plus a TLS load failure on false.
+    // `onReceivedSslError` proceeds only when a CA is pinned, the error is an untrusted or
+    // hostname-mismatched certificate, the failing URL keeps the exact secure authority, and
+    // `PinnedTls.acceptsWebViewLeaf` accepts the leaf. A relay subdomain never appears in the
+    // managed leaf, so the pinned CA — not the hostname — identifies the computer.
 
     @Test
-    fun pinnedIngressCaProceedsForTheSelfSignedLeafOfTheRemoteEntry() {
-        val origin = GatewayOrigin.parse("https://65.49.214.186:33080")!!
-
-        assertTrue(PinnedTls.acceptsWebViewLeaf(origin, TestCertificates.ingressCa, leaf(TestCertificates.leafPublicIp)))
+    fun pinnedIngressCaAcceptsTheSelfSignedLeafOfTheRemoteEntry() {
+        assertTrue(PinnedTls.acceptsWebViewLeaf(TestCertificates.ingressCa, leaf(TestCertificates.leafPublicIp)))
     }
 
     @Test
-    fun pinnedIngressCaProceedsForADnsNamedSelfSignedEntry() {
-        val origin = GatewayOrigin.parse("https://entry.example.com:33080")!!
-
-        assertTrue(PinnedTls.acceptsWebViewLeaf(origin, TestCertificates.ingressCa, leaf(TestCertificates.leafDnsName)))
+    fun pinnedIngressCaAcceptsADnsNamedSelfSignedLeaf() {
+        assertTrue(PinnedTls.acceptsWebViewLeaf(TestCertificates.ingressCa, leaf(TestCertificates.leafDnsName)))
     }
 
     @Test
-    fun pinnedIngressCaCancelsALeafWhoseSanDoesNotMatchTheOrigin() {
-        val origin = GatewayOrigin.parse("https://65.49.214.186:33080")!!
-
-        assertFalse(PinnedTls.acceptsWebViewLeaf(origin, TestCertificates.ingressCa, leaf(TestCertificates.leafOtherIp)))
-        assertFalse(PinnedTls.acceptsWebViewLeaf(origin, TestCertificates.ingressCa, leaf(TestCertificates.leafDnsName)))
+    fun pinnedIngressCaAcceptsLeavesWhoseSanNamesAnotherHostBecauseTheCaIdentifiesTheComputer() {
+        // One computer is reachable through its LAN address, a relay subdomain or a tunnel name;
+        // only the CA fingerprint carried by the pairing key stays the same.
+        assertTrue(PinnedTls.acceptsWebViewLeaf(TestCertificates.ingressCa, leaf(TestCertificates.leafOtherIp)))
+        assertTrue(PinnedTls.acceptsWebViewLeaf(TestCertificates.ingressCa, leaf(TestCertificates.leafDnsName)))
     }
 
     @Test
     fun pinnedIngressCaCancelsALeafIssuedByAnotherCa() {
-        val origin = GatewayOrigin.parse("https://65.49.214.186:33080")!!
-
-        assertFalse(PinnedTls.acceptsWebViewLeaf(origin, TestCertificates.ingressCa, leaf(TestCertificates.leafForeignIssuer)))
-        assertFalse(PinnedTls.acceptsWebViewLeaf(origin, TestCertificates.foreignCa, leaf(TestCertificates.leafPublicIp)))
+        assertFalse(PinnedTls.acceptsWebViewLeaf(TestCertificates.ingressCa, leaf(TestCertificates.leafForeignIssuer)))
+        assertFalse(PinnedTls.acceptsWebViewLeaf(TestCertificates.foreignCa, leaf(TestCertificates.leafPublicIp)))
     }
 
     @Test
-    fun pinnedIngressCaCancelsALeafPresentedForAnotherHostOrWithNoLeafAtAll() {
-        val origin = GatewayOrigin.parse("https://65.49.214.186:33080")!!
-
-        assertFalse(PinnedTls.acceptsWebViewLeaf(origin, TestCertificates.ingressCa, null))
-        assertFalse(
-            PinnedTls.acceptsWebViewLeaf(
-                GatewayOrigin.parse("https://65.49.214.187:33080")!!,
-                TestCertificates.ingressCa,
-                leaf(TestCertificates.leafPublicIp),
-            ),
-        )
+    fun pinnedIngressCaCancelsAMissingLeaf() {
+        assertFalse(PinnedTls.acceptsWebViewLeaf(TestCertificates.ingressCa, null))
     }
 
     @Test

@@ -32,6 +32,10 @@ import org.junit.Test
  */
 class RemotePairingTrustHttpTest {
     private val instanceId = TestCertificates.instanceIdOf(TestCertificates.ingressCa)
+
+    // A DNS name the served loopback leaf never lists, standing in for a relay subdomain.
+    private val relayHost = "localhost"
+
     private val publicKey = PairingKey(instanceId, "A".repeat(43))
     private val caRequiredKey = publicKey.copy(requiresCa = true)
 
@@ -97,6 +101,29 @@ class RemotePairingTrustHttpTest {
     }
 
     @Test
+    fun aRelayHostNameMissingFromTheServedLeafStillPairsThroughThePinnedCa() {
+        // The managed listener leaf names only the LAN address, so a relay subdomain never
+        // appears in its SAN. The fetched CA, fingerprinted by the pairing key, is the identity.
+        val gateway = LoopbackGateway(TestCertificates.ingressCa, 200, nativeAuth = true, host = relayHost)
+        try {
+            assertArrayEquals(TestCertificates.ingressCa, fetchCa(gateway.origin))
+            val session = NativeAuthClient.pair(gateway.origin, "P".repeat(43), TestCertificates.ingressCa, instanceId)
+            assertEquals(instanceId, session.instanceId)
+        } finally { gateway.close() }
+    }
+
+    @Test
+    fun aRelayHostNameDoesNotReplaceThePinnedCa() {
+        val gateway = LoopbackGateway(TestCertificates.ingressCa, 200, nativeAuth = true, host = relayHost)
+        try {
+            val failure = assertThrows(NativeAuthFailure::class.java) {
+                NativeAuthClient.pair(gateway.origin, "P".repeat(43), TestCertificates.foreignCa, instanceId)
+            }
+            assertEquals(NativeAuthFailureKind.TLS, failure.kind)
+        } finally { gateway.close() }
+    }
+
+    @Test
     fun theLanPathStillRequiresACa() {
         withGateway(caCer = null) { origin ->
             assertNull(PairingTrust.selectTrustAnchor(AccessMode.LAN, publicKey) { fetchCa(origin) })
@@ -126,12 +153,17 @@ class RemotePairingTrustHttpTest {
     }
 
     /** A one-endpoint TLS gateway: 200 with the configured CA, or an error status, then close. */
-    private class LoopbackGateway(private val caCer: ByteArray?, private val responseStatus: Int, private val nativeAuth: Boolean = false) {
+    private class LoopbackGateway(
+        private val caCer: ByteArray?,
+        private val responseStatus: Int,
+        private val nativeAuth: Boolean = false,
+        private val host: String = LOOPBACK,
+    ) {
         val capabilitiesByPath = java.util.concurrent.ConcurrentHashMap<String, String>()
         private val serverSocket: SSLServerSocket =
-            serverContext().serverSocketFactory.createServerSocket(0, 4, InetAddress.getByName(LOOPBACK)) as SSLServerSocket
+            serverContext().serverSocketFactory.createServerSocket(0, 4, InetAddress.getByName(host)) as SSLServerSocket
 
-        val origin: GatewayOrigin = GatewayOrigin.parse("https://$LOOPBACK:${serverSocket.localPort}")!!
+        val origin: GatewayOrigin = GatewayOrigin.parse("https://$host:${serverSocket.localPort}")!!
 
         private val worker = Thread({ serve() }, "loopback-gateway").apply { isDaemon = true; start() }
 

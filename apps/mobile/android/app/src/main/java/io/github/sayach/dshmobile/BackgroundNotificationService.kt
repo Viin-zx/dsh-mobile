@@ -225,7 +225,7 @@ internal class BackgroundNotificationService : Service() {
 
     private fun openEventStream(record: PairedDeviceRecord, session: NativeSession): HttpURLConnection {
         val connection = LocalTransport.open(record.origin, BACKGROUND_EVENT_PATH)
-        record.caCertificate?.let { connection.sslSocketFactory = PinnedTls.socketFactory(it) }
+        record.caCertificate?.let { PinnedTls.applyTo(connection, it) }
         connection.requestMethod = "GET"
         connection.connectTimeout = 15_000
         connection.readTimeout = 45_000

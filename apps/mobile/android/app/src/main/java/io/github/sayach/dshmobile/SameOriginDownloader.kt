@@ -30,7 +30,7 @@ internal object SameOriginDownloader {
             val connection = URI(current).toURL().openConnection() as? HttpsURLConnection
                 ?: throw IOException("Download transport is not HTTPS")
             try {
-                if (caCertificate != null) connection.sslSocketFactory = PinnedTls.socketFactory(caCertificate)
+                if (caCertificate != null) PinnedTls.applyTo(connection, caCertificate)
                 connection.instanceFollowRedirects = false
                 connection.connectTimeout = 15_000
                 connection.readTimeout = 60_000

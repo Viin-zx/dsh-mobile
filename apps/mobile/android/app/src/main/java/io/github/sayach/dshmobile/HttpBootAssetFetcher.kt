@@ -68,7 +68,7 @@ internal class HttpBootAssetFetcher(
                 val trust = DirectoryServerTrust.LeafFingerprint(leafFingerprint)
                 connection.sslSocketFactory = DirectoryTls.socketFactory(trust)
                 DirectoryTls.hostnameVerifier(trust)?.let { connection.hostnameVerifier = it }
-            } else if (caCertificate != null) connection.sslSocketFactory = PinnedTls.socketFactory(caCertificate)
+            } else if (caCertificate != null) PinnedTls.applyTo(connection, caCertificate)
             connection.instanceFollowRedirects = false
             connection.connectTimeout = connectTimeoutMs
             connection.readTimeout = readTimeoutMs
