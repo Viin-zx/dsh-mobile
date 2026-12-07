@@ -103,7 +103,7 @@ jobs:
           if [ "$GITHUB_REF_NAME" = "v0.3.2" ]; then
             contributor_note="Special thanks to @JackRushante for PR #16: the secure Android media bridge, image attachments, localization foundation, bounded extension requests, and Funnel lifecycle hardening. The contributor's four original commits are retained in the release history."
           fi
-          app_note="$(node --input-type=module -e 'import {readFileSync} from "node:fs"; const app=JSON.parse(readFileSync("release-assets/dsh-mobile-android-release.json","utf8")); const tag=encodeURIComponent(app.releaseTag); const version=encodeURIComponent(app.version); process.stdout.write(`Android App: **${app.version}** — [Download APK](https://github.com/saya-ch/dsh-mobile/releases/download/${tag}/dsh-mobile-android-v${version}.apk). Plugin and App versions are independent.`);')"
+          app_note="$(node --input-type=module -e 'import {readFileSync} from "node:fs"; const app=JSON.parse(readFileSync("release-assets/dsh-mobile-android-release.json","utf8")); const tag=encodeURIComponent(app.releaseTag); const version=encodeURIComponent(app.version); const repo=process.env.GITHUB_REPOSITORY; process.stdout.write(`Android App: **${app.version}** — [Download APK](https://github.com/${repo}/releases/download/${tag}/dsh-mobile-android-v${version}.apk). Plugin and App versions are independent.`);')"
           release_note="$app_note"
           if [ -n "$contributor_note" ]; then
             release_note="$release_note"$'\n\n'"$contributor_note"
@@ -112,13 +112,21 @@ jobs:
             echo "Release $GITHUB_REF_NAME already exists; refusing to replace published assets." >&2
             exit 1
           else
+            # The first plugin release has no earlier release to diff against;
+            # fall back to the preceding plugin tag so the notes stay scoped.
             previous_plugin_tag="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isDraft,isPrerelease --jq '[.[] | select(.isDraft == false and .isPrerelease == false) | .tagName | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))][0] // empty')"
-            test -n "$previous_plugin_tag"
+            if [ -z "$previous_plugin_tag" ]; then
+              previous_plugin_tag="$(gh api "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[].name' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "$GITHUB_REF_NAME" | sort -V | tail -1 || true)"
+            fi
+            notes_start=()
+            if [ -n "$previous_plugin_tag" ]; then
+              notes_start=(--notes-start-tag "$previous_plugin_tag")
+            fi
             gh release create "$GITHUB_REF_NAME" release-assets/* \
               --repo "$GITHUB_REPOSITORY" \
               --verify-tag \
               --generate-notes \
-              --notes-start-tag "$previous_plugin_tag" \
+              "${notes_start[@]}" \
               --notes "$release_note" \
               --title "$GITHUB_REF_NAME"
           fi
