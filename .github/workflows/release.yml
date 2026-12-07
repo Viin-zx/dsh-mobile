@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -10,6 +11,7 @@ permissions:
 jobs:
   version:
     name: Release version gate
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -130,3 +132,53 @@ jobs:
               --notes "$release_note" \
               --title "$GITHUB_REF_NAME"
           fi
+
+  oidc-probe:
+    name: OIDC probe (dispatch only)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24.x
+      - name: Probe GitHub OIDC and npm token exchange
+        run: |
+          set -u
+          node --version
+          npm --version
+          echo "NPM_ID_TOKEN set: $([ -n "${NPM_ID_TOKEN:-}" ] && echo yes || echo no)"
+          url="${ACTIONS_ID_TOKEN_REQUEST_URL:-}"
+          tok="${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}"
+          echo "ACTIONS_ID_TOKEN_REQUEST_URL set: $([ -n "$url" ] && echo yes || echo no)"
+          echo "ACTIONS_ID_TOKEN_REQUEST_TOKEN set: $([ -n "$tok" ] && echo yes || echo no)"
+          if [ -z "$url" ] || [ -z "$tok" ]; then
+            echo 'OIDC request env vars missing; id-token permission not granted to this job'
+            exit 1
+          fi
+          sep='?'
+          case "$url" in *\?*) sep='&' ;; esac
+          code="$(curl -sS -o id-token.json -w '%{http_code}' \
+            -H "Authorization: Bearer $tok" -H 'Accept: application/json' \
+            "${url}${sep}audience=npm:registry.npmjs.org")"
+          echo "id token request HTTP $code"
+          node -e "const j=require('./id-token.json'); console.log('id token response keys:', Object.keys(j).join(',')); console.log('id token length:', j.value ? j.value.length : 0)"
+          id="$(node -p "require('./id-token.json').value || ''")"
+          if [ -z "$id" ]; then
+            echo 'no id token in response'
+            exit 1
+          fi
+          code="$(curl -sS -o exchange.json -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer $id" -H 'Accept: application/json' \
+            "https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/@mauwork%2Fmobile-access")"
+          echo "exchange HTTP $code"
+          node -e "try { const j=require('./exchange.json'); if (j.token) { console.log('exchange token length:', j.token.length) } else { console.log('exchange body:', JSON.stringify(j)) } } catch { console.log('exchange body (non-JSON):', require('fs').readFileSync('exchange.json','utf8').slice(0, 800)) }"
+      - name: Probe npm publish dry-run with verbose OIDC logs
+        run: |
+          probe="$(mktemp -d)"
+          node -e "const fs=require('fs'); const p=require('./package.json'); fs.writeFileSync(process.argv[1] + '/package.json', JSON.stringify({ name: p.name, version: p.version, repository: p.repository, license: 'MIT' }, null, 2))" "$probe"
+          cd "$probe"
+          npm publish --dry-run --loglevel verbose --registry=https://registry.npmjs.org/ 2>&1 | tail -40
