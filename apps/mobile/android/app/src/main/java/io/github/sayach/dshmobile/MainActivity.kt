@@ -1264,15 +1264,17 @@ class MainActivity : Activity() {
         )
         screen.content.addView(group, fullWidth().apply { topMargin = dp(UiTokens.gapLg) })
 
-        // The account list is the product path; direct pairing stays reachable for debugging.
-        val debugGroup = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = glassSurface(R.color.app_card_fill, UiTokens.cardRadius)
+        // Direct pairing is a developer escape hatch; release builds only offer the account path.
+        if (BuildConfig.DEBUG) {
+            val debugGroup = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = glassSurface(R.color.app_card_fill, UiTokens.cardRadius)
+            }
+            debugGroup.addView(
+                settingsRow(R.drawable.ic_computer, R.string.settings_debug_devices) { showDeviceList() },
+            )
+            screen.content.addView(debugGroup, fullWidth().apply { topMargin = dp(UiTokens.gapLg) })
         }
-        debugGroup.addView(
-            settingsRow(R.drawable.ic_computer, R.string.settings_debug_devices) { showDeviceList() },
-        )
-        screen.content.addView(debugGroup, fullWidth().apply { topMargin = dp(UiTokens.gapLg) })
 
         // Destructive and rare, so it sits apart from the switches that are used often.
         val dangerGroup = LinearLayout(this).apply {
@@ -1660,7 +1662,7 @@ class MainActivity : Activity() {
             return
         }
         enterAccountScreen()
-        val screen = createSetupScreen(R.string.my_computers_title, depth = 0)
+        val screen = createSetupScreen(R.string.my_computers_title, depth = 0, titleSizeSp = UiTokens.displaySp)
         myComputersVisible = true
         myComputersStatusOwnedByDirectory = false
         myComputersStatusError = false
@@ -4010,6 +4012,7 @@ class MainActivity : Activity() {
         centered: Boolean = false,
         depth: Int = 1,
         animate: Boolean = true,
+        titleSizeSp: Float = if (back == null) UiTokens.titleSp else UiTokens.headerSp,
     ): SetupScreen {
         applyStatusBarIconContrast(window, getColor(R.color.app_background))
         val root = FrameLayout(this).apply { background = screenBackground() }
@@ -4036,7 +4039,7 @@ class MainActivity : Activity() {
         header.addView(
             TextView(this).apply {
                 setText(titleResource)
-                textSize = if (back == null) UiTokens.titleSp else UiTokens.headerSp
+                textSize = titleSizeSp
                 setTypeface(Typeface.DEFAULT, Typeface.BOLD)
                 setTextColor(getColor(R.color.app_foreground))
             },
