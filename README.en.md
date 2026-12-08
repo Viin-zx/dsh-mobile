@@ -129,7 +129,7 @@ Plugins installed under their package name check for updates when the desktop UI
 The plugin runs on the **computer**; Safari loads its mobile interface. There is no native iOS app to install.
 
 1. Install and enable the plugin on the computer as above. In **Mobile Access**, configure [local network access](<#local-network>); prefer a stable, trusted HTTPS address for a lasting Home Screen installation.
-2. In the LAN panel, choose **Copy pairing link** and open that browser link in **Safari** to complete pairing. Use the dedicated Mobile Access link, not the computer's ordinary DSH page; Android `dsh1.`/`dsh2.` keys are not browser pairing codes. Account-directory remote access targets the Android app; browsers have no remote redemption entry.
+2. In the LAN panel, choose **Generate pairing QR code**, scan it with the iPhone camera, and complete pairing on the page that opens in **Safari**. Use the dedicated Mobile Access page, not the computer's ordinary DSH page; Android `dsh1.`/`dsh2.` keys are not browser pairing codes. Account-directory remote access targets the Android app; browsers have no remote redemption entry.
 3. From the paired page, open Safari's **Share** menu → **Add to Home Screen**. Turn on **Open as Web App** if offered, then tap **Add**. Menu layout varies; see [Apple's iPhone instructions](<https://support.apple.com/guide/iphone/bookmark-a-website-iph42ab2f3a7/ios>).
 4. Launch the new Home Screen icon to continue the same DSH sessions and Workspaces. If it shows a **Pairing code** form, follow the [fresh-code recovery steps](<docs/WEB_PUSH.en.md#if-the-home-screen-app-shows-a-pairing-form>); Safari's first code is single-use. A normal reconnect page uses saved pairing instead. Keep existing installations and pairing/site data when troubleshooting.
 
@@ -151,10 +151,10 @@ Use this when the phone and computer share Wi-Fi, Ethernet, or a phone hotspot. 
 
 1. Connect the phone and computer to the same local network, then open **Mobile Access → Local network** in the lower-left corner of DeepSeek Harness.
 2. If needed, select **Enable local access**, then select **Generate pairing QR code**. The panel displays a pairing QR code.
-3. In the Android app, open **Local network**, scan for computers, select the device, then scan the QR code or paste the pairing key.
+3. In the Android app, sign in to the same account and pick this computer under **My computers**; when signed out or using a temporary phone, open **Settings → Scan** and scan the pairing QR code.
 4. Pairing creates persistent device trust. Later app launches discover and connect automatically and renew on the same Origin; an address, certificate or listener change requires pairing again through **Change network** (while LAN access runs) or takes effect the next time you enable it.
 
-LAN pairing codes show their expiry time. Generate a new code after expiry; doing so invalidates the previous code. **Copy pairing link** reuses the current valid code instead of invalidating the displayed QR. The computer-side **Device** entry merges one phone's LAN and remote authorizations into a single row and shows only the phone name; it does not manage the saved computer list in the App.
+LAN pairing codes show their expiry time. Generate a new code after expiry; doing so invalidates the previous code. The computer-side **Device** entry merges one phone's LAN and remote authorizations into a single row and shows only the phone name; it does not manage the saved computer list in the App.
 
 Once LAN is configured, the panel shows **Change network**: it rescans the computer's current interfaces and, after you confirm one, keeps the private CA and paired devices while re-signing only the server certificate and updating the listen address and allowed network. Switching while LAN access is running briefly disconnects connected phones and requires reconnecting with a new pairing QR code; when it is stopped, the configuration is only saved and takes effect the next time you enable LAN access.
 
@@ -171,13 +171,13 @@ For a routed network such as WireGuard, 0.6.0 offers [additional trusted network
 
 </details>
 
-The app is optional: select **Copy pairing link** and open it in a mobile browser. LAN uses a private certificate, which the browser may warn about on first visit; continue only after confirming that this is your DSH gateway. Account-directory remote access targets the Android app and offers no browser pairing page.
+The app is optional: select **Generate pairing QR code**, scan it with the phone camera, and open the pairing page in a browser. LAN uses a private certificate, which the browser may warn about on first visit; continue only after confirming that this is your DSH gateway. Account-directory remote access targets the Android app and offers no browser pairing page.
 
 Browser pairing and reauthentication pages support Simplified Chinese, English and Italian. Since plugin 0.6.16, they prefer the DSH display language remembered for that gateway hostname, falling back to the browser's `Accept-Language` when no usable preference exists; clearing site data or changing hostname can reset it. Native Android screens follow the system language, while the DSH plugin control panel follows DSH's current language.
 
-For manual browser pairing, enter the 43-character pairing code shown on the computer. Keys starting with `dsh1.` or `dsh2.` belong in the Android app, not the browser field. Prefer the pairing link copied from the computer, which fills the code automatically; generate a new link when it expires.
+For manual browser pairing, enter the 43-character pairing code shown on the computer. Keys starting with `dsh1.` or `dsh2.` belong in the Android app, not the browser field. Prefer scanning the computer's pairing QR code with the phone camera, which opens the pairing page with the code filled in; generate a new code when it expires.
 
-**HarmonyOS phones and tablets:** If you cannot install the Android APK, try opening the browser pairing link copied from the computer (the LAN private certificate needs manual confirmation). There is no native HarmonyOS package, and browser use on physical HarmonyOS devices has not been verified. Check pairing, opening a conversation, and reconnecting. If one of these fails, report the device model, system and browser versions, and the failing step without sharing the original pairing link.
+**HarmonyOS phones and tablets:** If you cannot install the Android APK, try scanning the computer's pairing QR code with the phone camera to open the pairing page in a browser (the LAN private certificate needs manual confirmation). There is no native HarmonyOS package, and browser use on physical HarmonyOS devices has not been verified. Check pairing, opening a conversation, and reconnecting. If one of these fails, report the device model, system and browser versions, and the failing step without sharing the original pairing link.
 
 ### Remote access
 
@@ -241,7 +241,7 @@ With App 0.6.7 and plugin 0.6.16, open the list's **Settings → Automatic same-
   <tr>
     <td align="center" valign="top" width="50%">
       <img src="https://cdn.jsdelivr.net/gh/saya-ch/dsh-mobile@main/assets/screenshots/device-management.jpg?v=067b814bfc51" width="44%" alt="Paired computer list in the Android app: remote and LAN computers with reachability"><br>
-      <sub>Paired computers: each computer's name, transport, reachability and last connection time, with an add-computer action</sub>
+      <sub>Paired computers: each computer's name, transport, reachability and last connection time</sub>
     </td>
     <td align="center" valign="top" width="50%">
       <img src="https://cdn.jsdelivr.net/gh/saya-ch/dsh-mobile@main/assets/screenshots/startup-behavior.jpg?v=b6fe814aa2ed" width="44%" alt="Android app settings: startup behavior, appearance, app icon, same-computer auto-connect and update check"><br>

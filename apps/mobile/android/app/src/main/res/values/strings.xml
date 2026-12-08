@@ -2,29 +2,18 @@
 <resources>
     <string name="app_name">Mauwork</string>
     <string name="background_restore_failed">The last connection could not be restored automatically. Choose a computer below.</string>
-    <string name="lan_access_title">Local network</string>
-    <string name="remote_access_title">Remote access</string>
     <string name="remote_setup_title">Remote access</string>
     <string name="remote_setup_description">Enable remote access in Mauwork on the computer, then scan its pairing QR code.</string>
     <string name="scan_remote_qr">Scan remote pairing QR</string>
     <string name="tailscale_vpn_warning">Connecting through Tailscale. In mainland China this route may require a VPN; if it is slow or unavailable, choose another remote connection method in Mauwork on the computer.</string>
     <string name="discovery_title">Connect to Mauwork</string>
-    <string name="discovery_description">Scan the local network and choose a computer.</string>
+    <string name="discovery_description">Scan the pairing QR code shown in Mauwork on the computer.</string>
     <string name="scan_prompt">Make sure the phone and computer use the same Wi-Fi or hotspot.</string>
     <string name="pairing_title">Pair this phone</string>
     <string name="pairing_description">Enter the one-time pairing key shown in Mobile Access in Mauwork on the computer.</string>
     <string name="selected_harness">Selected Mauwork</string>
     <string name="back_to_scan">Back to devices</string>
     <string name="or_paste_code">Or paste the pairing code</string>
-    <string name="scan_lan">Start scanning</string>
-    <string name="scanning_lan">Scanning the local network…</string>
-    <string name="no_harness_found">Computer not found\nMobile Access may be off, a firewall may block it, or the network may isolate devices. Open the displayed address in the phone browser; if it is unreachable, try a phone hotspot.</string>
-    <string name="harness_list_item">%1$s\n%2$s</string>
-    <string name="open_harness_pairing">Pair with %1$s</string>
-    <plurals name="harnesses_found">
-        <item quantity="one">%d Mauwork installation found. Select it to pair.</item>
-        <item quantity="other">%d Mauwork installations found. Select one to pair.</item>
-    </plurals>
     <string name="pairing_key_label">Pairing key</string>
     <string name="pairing_key_hint">Paste the one-time pairing key shown on the computer</string>
     <string name="invalid_pairing_key">Invalid pairing key\nThe key is malformed or belongs to another computer. Generate it again on the computer and paste it in full.</string>
@@ -53,7 +42,7 @@
     <string name="connection_cancelled">Connection cancelled.</string>
     <string name="reconnect_stopped">Automatic reconnection stopped.</string>
     <string name="secure_connection_failed">Secure connection failed</string>
-    <string name="secure_connection_failed_message">The certificate is expired or does not match the saved computer identity. Confirm the computer and its current pairing fingerprint, then use Add computer in the device list to scan its new QR code. You can delete only this computer\'s local record; other pairings do not need to be cleared.</string>
+    <string name="secure_connection_failed_message">The certificate is expired or does not match the saved computer identity. Confirm the computer and its current pairing fingerprint, then use Scan in Settings to scan its new QR code. You can delete only this computer\'s local record; other pairings do not need to be cleared.</string>
     <string name="page_load_failed">Mauwork could not be loaded</string>
     <string name="webview_renderer_failed">The Mauwork page stopped repeatedly. Update Android System WebView, then reconnect this computer.</string>
     <string name="page_load_failed_message">Mauwork may not be running, or a firewall or the current network may block the connection. Test the computer address in the phone browser; if it is unreachable, try a phone hotspot.</string>
@@ -69,7 +58,6 @@
     <string name="download_failed">Download failed\nThe file may no longer be available or the network was interrupted. Check the connection and try again.</string>
     <string name="restoring_trust">Reconnecting to this trusted Mauwork…</string>
     <string name="open_harness_trusted">Reconnect to trusted %1$s</string>
-    <string name="scanning_lan_limited">Scanning with limited discovery… Nearby devices permission was declined; direct UDP and HTTPS fallbacks will still run.</string>
     <string name="pairing_expired">Pairing QR code expired\nThe one-time QR code was expired or already used. Generate a new QR code on the computer and scan it immediately.</string>
     <string name="pairing_source_untrusted">Phone network not trusted\nThe phone is on a network this computer does not trust. Put both on the same subnet, or add the phone\'s network to \"Additional source networks\" in the desktop Mauwork mobile-access panel, restart Mauwork, and scan a new QR code.</string>
     <string name="pairing_device_limit">Device limit reached\nRemove an old paired device in desktop Mauwork, then try again.</string>
@@ -110,9 +98,8 @@
     <string name="paired_devices_title">Paired computers</string>
     <string name="paired_devices_description">Choose a computer to open Mauwork. Status checks run in the background.</string>
     <string name="paired_devices_empty_title">No computers yet</string>
-    <string name="paired_devices_empty">Open Mobile access in Mauwork on the computer, then scan the pairing code.</string>
+    <string name="paired_devices_empty">Open Mobile access in Mauwork on the computer, then scan the pairing code from Settings → Scan.</string>
     <string name="back">Back</string>
-    <string name="add_computer">Add computer</string>
     <string name="settings_debug_devices">Local pairing (debug)</string>
     <string name="theme_title">Appearance</string>
     <string name="theme_follow_system">Follow system</string>

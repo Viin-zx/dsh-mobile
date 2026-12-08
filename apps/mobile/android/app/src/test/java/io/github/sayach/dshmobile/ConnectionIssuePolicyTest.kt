@@ -29,12 +29,4 @@ class ConnectionIssuePolicyTest {
         assertFalse(isCpolarAddressFailure(LoadFailure.NETWORK, AccessMode.REMOTE, selfHosted))
         assertFalse(isCpolarAddressFailure(LoadFailure.NETWORK, AccessMode.REMOTE, null))
     }
-
-    @Test
-    fun declinesNearbyPermissionWithoutDisablingFallbackDiscovery() {
-        assertTrue(NearbyDiscoveryPermissionPolicy.shouldRequest(33, granted = false, previouslyDeclined = false))
-        assertFalse(NearbyDiscoveryPermissionPolicy.shouldRequest(33, granted = false, previouslyDeclined = true))
-        assertFalse(NearbyDiscoveryPermissionPolicy.shouldRequest(33, granted = true, previouslyDeclined = true))
-        assertFalse(NearbyDiscoveryPermissionPolicy.shouldRequest(32, granted = false, previouslyDeclined = false))
-    }
 }

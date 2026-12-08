@@ -2,30 +2,18 @@
 <resources>
     <string name="app_name">Mauwork</string>
     <string name="background_restore_failed">Non è stato possibile ripristinare automaticamente l\'ultima connessione. Scegli un computer qui sotto.</string>
-    <string name="lan_access_title">Rete locale</string>
-    <string name="remote_access_title">Accesso remoto</string>
     <string name="remote_setup_title">Accesso remoto</string>
     <string name="remote_setup_description">Abilita Accesso remoto in Mauwork sul computer, poi scansiona il codice QR di abbinamento.</string>
     <string name="scan_remote_qr">Scansiona il QR remoto</string>
     <string name="tailscale_vpn_warning">Connessione tramite Tailscale. Nella Cina continentale questo percorso può richiedere una VPN; se è lento o non disponibile, scegli un altro metodo di accesso remoto in Mauwork sul computer.</string>
     <string name="discovery_title">Connetti a Mauwork</string>
-    <string name="discovery_description">Scansiona la rete locale e scegli un computer.</string>
+    <string name="discovery_description">Scansiona il codice QR di abbinamento mostrato in Mauwork sul computer.</string>
     <string name="scan_prompt">Verifica che telefono e computer usino la stessa rete Wi-Fi o lo stesso hotspot.</string>
     <string name="pairing_title">Abbina questo telefono</string>
     <string name="pairing_description">Inserisci la chiave monouso di abbinamento mostrata nel pannello di accesso mobile di Mauwork sul computer.</string>
     <string name="selected_harness">Mauwork selezionato</string>
     <string name="back_to_scan">Torna ai dispositivi</string>
     <string name="or_paste_code">Oppure incolla il codice di accoppiamento</string>
-    <string name="scan_lan">Avvia scansione</string>
-    <string name="scanning_lan">Scansione della rete locale…</string>
-    <string name="no_harness_found">Computer non trovato\nAccesso mobile potrebbe essere disattivato, un firewall potrebbe bloccarlo oppure la rete potrebbe isolare i dispositivi. Apri nel browser del telefono l\'indirizzo mostrato; se non è raggiungibile, prova l\'hotspot del telefono.</string>
-    <string name="harness_list_item">%1$s\n%2$s</string>
-    <string name="open_harness_pairing">Abbina con %1$s</string>
-    <plurals name="harnesses_found">
-        <item quantity="one">Trovata %d installazione Mauwork. Selezionala per abbinarla.</item>
-        <item quantity="many">Trovate %d installazioni Mauwork. Selezionane una per abbinarla.</item>
-        <item quantity="other">Trovate %d installazioni Mauwork. Selezionane una per abbinarla.</item>
-    </plurals>
     <string name="pairing_key_label">Chiave di abbinamento</string>
     <string name="pairing_key_hint">Incolla la chiave monouso di abbinamento mostrata sul computer</string>
     <string name="invalid_pairing_key">Chiave di abbinamento non valida\nLa chiave non è valida oppure appartiene a un altro computer. Generala di nuovo sul computer e incollala per intero.</string>
@@ -54,7 +42,7 @@
     <string name="connection_cancelled">Connessione annullata.</string>
     <string name="reconnect_stopped">Riconnessione automatica interrotta.</string>
     <string name="secure_connection_failed">Connessione sicura non riuscita</string>
-    <string name="secure_connection_failed_message">Il certificato è scaduto o non corrisponde all\'identità salvata. Verifica il computer e l\'impronta del nuovo abbinamento, poi usa Aggiungi computer nell\'elenco dispositivi per scansionare il nuovo QR. Puoi eliminare solo il record locale di questo computer, senza cancellare gli altri abbinamenti.</string>
+    <string name="secure_connection_failed_message">Il certificato è scaduto o non corrisponde all\'identità salvata. Verifica il computer e l\'impronta del nuovo abbinamento, poi usa Scansiona nelle Impostazioni per scansionare il nuovo QR. Puoi eliminare solo il record locale di questo computer, senza cancellare gli altri abbinamenti.</string>
     <string name="page_load_failed">Impossibile caricare Mauwork</string>
     <string name="webview_renderer_failed">La pagina Mauwork si è arrestata più volte. Aggiorna Android System WebView, poi riconnetti questo computer.</string>
     <string name="page_load_failed_message">Mauwork potrebbe non essere in esecuzione oppure un firewall o la rete corrente potrebbero bloccare la connessione. Prova l\'indirizzo del computer nel browser del telefono; se non è raggiungibile, usa l\'hotspot del telefono.</string>
@@ -70,7 +58,6 @@
     <string name="download_failed">Download non riuscito\nIl file potrebbe non essere più disponibile oppure la rete potrebbe essersi interrotta. Controlla la connessione e riprova.</string>
     <string name="restoring_trust">Riconnessione a questo Mauwork attendibile…</string>
     <string name="open_harness_trusted">Riconnetti a %1$s attendibile</string>
-    <string name="scanning_lan_limited">Scansione con rilevamento limitato… Il permesso per i dispositivi vicini è stato negato; i metodi alternativi UDP e HTTPS continueranno a funzionare.</string>
     <string name="pairing_expired">Codice QR di abbinamento scaduto\nIl codice QR monouso è scaduto o è già stato usato. Generane uno nuovo sul computer e scansionalo subito.</string>
     <string name="pairing_source_untrusted">Rete del telefono non attendibile\nIl telefono si trova su una rete che questo computer non considera attendibile. Collega entrambi alla stessa sottorete oppure aggiungi la rete del telefono in \"Reti sorgenti aggiuntive\" nel pannello Mauwork sul computer, riavvia Mauwork e scansiona un nuovo codice QR.</string>
     <string name="pairing_device_limit">Limite di dispositivi raggiunto\nRimuovi un vecchio dispositivo abbinato in Mauwork sul computer, quindi riprova.</string>
@@ -111,9 +98,8 @@
     <string name="paired_devices_title">Computer abbinati</string>
     <string name="paired_devices_description">Scegli il computer da aprire in Mauwork. Lo stato viene controllato in background.</string>
     <string name="paired_devices_empty_title">Nessun computer</string>
-    <string name="paired_devices_empty">Apri Accesso mobile in Mauwork sul computer, poi scansiona il codice di abbinamento.</string>
+    <string name="paired_devices_empty">Apri Accesso mobile in Mauwork sul computer, poi scansiona il codice di abbinamento da Impostazioni → Scansiona.</string>
     <string name="back">Indietro</string>
-    <string name="add_computer">Aggiungi computer</string>
     <string name="settings_debug_devices">Abbinamento locale (debug)</string>
     <string name="theme_title">Aspetto</string>
     <string name="theme_follow_system">Segui il sistema</string>

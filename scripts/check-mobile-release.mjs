@@ -30,10 +30,10 @@ function androidResourceNames(source, element) {
     .sort()
 }
 
-function requireSameResourceNames(referenceSource, candidateSource, element, candidateLabel) {
+function requireSameResourceNames(referenceSource, candidateSource, element, candidateLabel, allowEmpty = false) {
   const reference = androidResourceNames(referenceSource, element)
   const candidate = androidResourceNames(candidateSource, element)
-  if (reference.length === 0 || JSON.stringify(candidate) !== JSON.stringify(reference)) {
+  if ((!allowEmpty && reference.length === 0) || JSON.stringify(candidate) !== JSON.stringify(reference)) {
     fail(`${candidateLabel} must define the same Android ${element} resources as the default locale`)
   }
 }
@@ -232,7 +232,7 @@ async function checkAndroid() {
   }
   for (const [source, label] of [[chineseStrings, 'Chinese'], [italianStrings, 'Italian']]) {
     requireSameResourceNames(defaultStrings, source, 'string', label)
-    requireSameResourceNames(defaultStrings, source, 'plurals', label)
+    requireSameResourceNames(defaultStrings, source, 'plurals', label, true)
   }
   if (![clientSource, mobileLayoutSource, nativeMobileSource].every(source => !source.includes('dsh-mobile-control-locale'))) {
     fail('Web plugin language must follow DSH and must not persist an independent locale preference')

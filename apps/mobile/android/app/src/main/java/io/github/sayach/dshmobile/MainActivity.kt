@@ -244,8 +244,6 @@ class MainActivity : Activity() {
     private var pendingDownload: PendingDownload? = null
     private var failureDialog: AlertDialog? = null
     private var retryUrl: String? = null
-    private var pendingScan: (() -> Unit)? = null
-    private var nearbyPermissionLimited = false
     private var showingSetup = false
     private val restoreAttemptGate = RestoreAttemptGate()
     private val bridgeSessionRenewal = NativeSessionRenewalGate()
@@ -320,7 +318,6 @@ class MainActivity : Activity() {
         cleanupStaleDownloadFiles(cacheDir)
         configureEdgeToEdgeWindow(window)
         applyStatusBarIconContrast(window, getColor(R.color.app_background))
-        nearbyPermissionLimited = preferences.getBoolean(PREFERENCE_NEARBY_PERMISSION_LIMITED, false)
         migrateLegacyDeviceSlots()
         pendingNotificationNavigate = NativeBridgePolicy.sanitizeNotificationNavigate(
             intent.getStringExtra(NativeBridgePolicy.EXTRA_NOTIFICATION_NAVIGATE).orEmpty(),
@@ -729,7 +726,6 @@ class MainActivity : Activity() {
             cancelAutomaticRecovery()
             invalidateRestoreAttempts(if (reason == ConnectionAttemptController.Reason.TIMED_OUT) "timeout" else "cancelled")
             invalidatePairingAttempts()
-            scanCanceled.set(true)
             if (preserveBrowser != null && webView === preserveBrowser) recoveryStoppedBrowser = preserveBrowser
             if (!isFinishing && !isDestroyed) {
                 if (preserveBrowser == null || webView !== preserveBrowser) returnToOwner?.invoke(reason)
@@ -1099,8 +1095,8 @@ class MainActivity : Activity() {
         }
         val devices = pairedDeviceStore.load()
         if (devices.isEmpty()) {
-            // First-use empty state: a compact illustration, the reason the list is
-            // empty, and one action that changes it. No placeholder list.
+            // First-use empty state: a compact illustration and the reason the list
+            // is empty. No placeholder list.
             val empty = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
@@ -1130,13 +1126,6 @@ class MainActivity : Activity() {
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT,
                     ).apply { topMargin = dp(8) },
-                )
-                addView(
-                    primaryButton(R.string.add_computer, 48) { showAddComputerSheet() },
-                    LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                    ).apply { topMargin = dp(22) },
                 )
             }
             screen.content.addView(
@@ -1177,7 +1166,6 @@ class MainActivity : Activity() {
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                 ),
             )
-            addAddComputerAction(screen)
         }
         refreshDeviceStatuses(devices)
     }
@@ -2440,24 +2428,6 @@ class MainActivity : Activity() {
             getString(R.string.settings_row_accessibility, getString(titleResource), value)
     }
 
-    /** Bottom action that opens the add-computer sheet. */
-    private fun addAddComputerAction(screen: SetupScreen) {
-        val main = screenAction(R.string.add_computer) { }
-        main.setOnClickListener { showAddComputerSheet() }
-        screen.root.addView(
-            main,
-            FrameLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM,
-            ).apply {
-                leftMargin = dp(UiTokens.screenPadding)
-                rightMargin = dp(UiTokens.screenPadding)
-                bottomMargin = dp(20)
-            },
-        )
-    }
-
     /**
      * Shared bottom sheet: scrim, rounded card, grabber and an optional title.
      * Action lists and small forms all build on it, so a menu never falls back to
@@ -2735,68 +2705,6 @@ class MainActivity : Activity() {
     /** Dismissing by reference keeps the sheet independent from its builder. */
     private fun dismissSheet(dialog: Dialog?) {
         dialog?.takeIf { it.isShowing }?.dismiss()
-    }
-
-    /**
-     * Add-computer sheet: the three transports live in one bottom panel with its own
-     * scrim, so the choice never floats loose in the middle of the screen.
-     */
-    /**
-     * Add-computer sheet: the three transports live in the shared bottom sheet, so
-     * the window chrome, animation and accessibility title cannot drift.
-     */
-    private fun showAddComputerSheet() {
-        showBottomSheet(getString(R.string.add_computer)) { sheet, dialog ->
-            val entries: List<Triple<Int, Int, () -> Unit>> = listOf(
-                Triple(R.drawable.ic_lan, R.string.lan_access_title, { showSetup() }),
-                Triple(R.drawable.ic_cloud, R.string.remote_access_title, { showRemoteSetup() }),
-                Triple(R.drawable.ic_bolt, R.string.iroh_access_title, { showIrohSetup() }),
-            )
-            entries.forEach { entry ->
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    minimumHeight = dp(64)
-                    setPadding(dp(UiTokens.gap), dp(10), dp(UiTokens.gap), dp(10))
-                    background = roundedRipple(Color.TRANSPARENT, UiTokens.iconRadius)
-                    isClickable = true
-                    isFocusable = true
-                    contentDescription = getString(entry.second)
-                    addView(
-                        ImageView(this@MainActivity).apply {
-                            setImageResource(entry.first)
-                            setColorFilter(getColor(R.color.app_on_accent_container))
-                            setPadding(dp(10), dp(10), dp(10), dp(10))
-                            background = roundedSurface(getColor(R.color.app_accent_container), 13)
-                            contentDescription = null
-                        },
-                        LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(UiTokens.gap) },
-                    )
-                    addView(
-                        TextView(this@MainActivity).apply {
-                            setText(entry.second)
-                            textSize = UiTokens.itemTitleSp
-                            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-                            setTextColor(getColor(R.color.app_foreground))
-                        },
-                        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
-                    )
-                    addView(
-                        ImageView(this@MainActivity).apply {
-                            setImageResource(R.drawable.ic_chevron_right)
-                            setColorFilter(getColor(R.color.app_secondary))
-                            contentDescription = null
-                        },
-                        LinearLayout.LayoutParams(dp(22), dp(22)),
-                    )
-                }
-                row.setOnClickListener {
-                    dismissSheet(dialog)
-                    entry.third()
-                }
-                sheet.addView(row, fullWidth())
-            }
-        }
     }
 
     private fun deviceRow(device: PairedDeviceRecord): View {
@@ -3464,14 +3372,10 @@ class MainActivity : Activity() {
         val content = screen.content
         val status = statusLine().apply { setText(R.string.scan_prompt); visibility = View.VISIBLE }
         applyPendingPairingFailure(status)
-        val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         content.addView(primaryButton(R.string.scan_action, 52) { pairingOrigin = ::showSetup; openScanner() }, fullWidth())
-        content.addView(spacer(10))
-        content.addView(secondaryButton(R.string.scan_lan, 48) { scanForHarnesses(status, this, results) }, fullWidth())
         content.addView(spacer(12))
         content.addView(status, fullWidth())
-        content.addView(results, fullWidth())
     }
 
     private fun showIrohSetup(prefilled: String = "", autoConnect: Boolean = false) {
@@ -4511,104 +4415,6 @@ class MainActivity : Activity() {
         NativeAuthFailureKind.INVALID_RESPONSE, null -> R.string.pairing_failed
     }
 
-    private var scanCanceled = AtomicBoolean(false)
-
-    private fun scanForHarnesses(status: TextView, button: Button, results: LinearLayout) {
-        val nearbyGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
-            || checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
-        if (nearbyGranted && nearbyPermissionLimited) {
-            nearbyPermissionLimited = false
-            preferences.edit().remove(PREFERENCE_NEARBY_PERMISSION_LIMITED).apply()
-        }
-        if (NearbyDiscoveryPermissionPolicy.shouldRequest(Build.VERSION.SDK_INT, nearbyGranted, nearbyPermissionLimited)) {
-            pendingScan = { scanForHarnesses(status, button, results) }
-            requestPermissions(arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES), NEARBY_WIFI_REQUEST)
-            return
-        }
-        button.isEnabled = false
-        val scanCancellation = AtomicBoolean(false)
-        scanCanceled = scanCancellation
-        results.removeAllViews()
-        status.setTextColor(getColor(R.color.app_secondary))
-        status.setText(if (nearbyPermissionLimited) R.string.scanning_lan_limited else R.string.scanning_lan)
-        status.visibility = View.VISIBLE
-        val attempt = startConnectionAttempt(AccessMode.LAN, status.text, onCancelled = { reason ->
-            button.isEnabled = true
-            results.removeAllViews()
-            status.setTextColor(getColor(R.color.app_secondary))
-            status.setText(if (reason == ConnectionAttemptController.Reason.TIMED_OUT) R.string.connection_timed_out else R.string.scan_prompt)
-        })
-
-        val cancelButton = Button(this).apply {
-            setText(R.string.cancel)
-            isAllCaps = false
-            textSize = 15f
-            minHeight = dp(48)
-            backgroundTintList = null
-            background = roundedRipple(getColor(R.color.app_surface_tinted), 12)
-            setTextColor(getColor(R.color.app_foreground))
-        }
-        cancelButton.setOnClickListener {
-            connectionAttempts.cancel(attempt)
-        }
-        results.addView(cancelButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        ioExecutor.execute {
-            if (attempt.cancellation.isCancelled) return@execute
-            val found = runCatching { LanDiscovery.scan(this, canceled = scanCancellation, cancellation = attempt.cancellation) }.getOrDefault(emptyList())
-            runOnUiThread {
-                if (!connectionAttempts.isCurrent(attempt) || isFinishing || isDestroyed) return@runOnUiThread
-                finishConnectionAttempt(attempt)
-                button.isEnabled = true
-                cancelButton.isEnabled = true
-                cancelButton.visibility = View.GONE
-                if (scanCancellation.get()) {
-                    status.setTextColor(getColor(R.color.app_secondary))
-                    status.setText(R.string.scan_prompt)
-                } else if (found.isEmpty()) {
-                    showStatus(status, R.string.no_harness_found, error = true)
-                } else {
-                    status.setTextColor(getColor(R.color.app_secondary))
-                    status.text = resources.getQuantityString(R.plurals.harnesses_found, found.size, found.size)
-                    found.forEachIndexed { index, harness ->
-                        if (index > 0) results.addView(spacer(8))
-                        val trustedCredential = pairedDeviceStore.load()
-                            .firstOrNull { it.mode == AccessMode.LAN && it.instanceId == harness.instanceId && it.expiresAt > System.currentTimeMillis() }
-                            ?.credential()
-                            ?: legacyCredentialForRestore(AccessMode.LAN)?.takeIf {
-                                it.expiresAt > System.currentTimeMillis() && it.instanceId == harness.instanceId
-                            }
-                        val trusted = trustedCredential != null
-                        results.addView(Button(this).apply {
-                            text = getString(R.string.harness_list_item, harness.deviceName, harness.origin.serialized)
-                            isAllCaps = false
-                            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                            minHeight = dp(68)
-                            textSize = 15f
-                            setTextColor(getColor(R.color.app_foreground))
-                            backgroundTintList = null
-                            background = roundedRipple(getColor(R.color.app_surface_tinted), 16)
-                            contentDescription = getString(
-                                if (trusted) R.string.open_harness_trusted else R.string.open_harness_pairing,
-                                harness.deviceName,
-                            )
-                            setOnClickListener {
-                                if (trustedCredential != null) {
-                                    showRestoringTrust()
-                                    restoreTrustedDevice(harness.origin, trustedCredential) {
-                                        showPairing(harness, returnTo = ::showDeviceList)
-                                    }
-                                } else {
-                                    showPairing(harness, returnTo = ::showDeviceList)
-                                }
-                            }
-                        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                    }
-                }
-            }
-        }
-    }
-
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (nativeBridge?.onRequestPermissionsResult(requestCode, grantResults) == true) return
@@ -4625,16 +4431,6 @@ class MainActivity : Activity() {
                         R.string.task_notifications_denied
                     },
                 )
-            }
-            NEARBY_WIFI_REQUEST -> {
-                val retry = pendingScan
-                pendingScan = null
-                nearbyPermissionLimited = grantResults.firstOrNull() != PackageManager.PERMISSION_GRANTED
-                preferences.edit().apply {
-                    if (nearbyPermissionLimited) putBoolean(PREFERENCE_NEARBY_PERMISSION_LIMITED, true)
-                    else remove(PREFERENCE_NEARBY_PERMISSION_LIMITED)
-                }.apply()
-                retry?.invoke()
             }
             SCAN_CAMERA_REQUEST -> {
                 if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startScanActivity()
@@ -6785,7 +6581,6 @@ class MainActivity : Activity() {
         const val PREFERENCE_REMOTE_ORIGIN = "remote_gateway_origin"
         const val PREFERENCE_LAST_CONNECTED_LAN = "last_connected_lan"
         const val PREFERENCE_LAST_CONNECTED_REMOTE = "last_connected_remote"
-        const val PREFERENCE_NEARBY_PERMISSION_LIMITED = "nearby_permission_limited"
         const val PREFERENCE_NOTIFICATION_PERMISSION_REQUESTED = "notification_permission_requested"
         const val PREFERENCE_WEB_CHROME_COLOR = "web_chrome_color"
         const val PREFERENCE_APP_ICON = "app_icon"
@@ -6802,7 +6597,6 @@ class MainActivity : Activity() {
         private val webFileChooserRequestCodes = WebFileChooserRequestCodes()
         const val DOWNLOAD_DESTINATION_REQUEST = 4102
         const val SCAN_CAMERA_REQUEST = 4103
-        const val NEARBY_WIFI_REQUEST = 4104
         const val TASK_NOTIFICATION_PERMISSION_REQUEST = 4105
         const val SCAN_QR_REQUEST = 4106
         const val VOICE_PERMISSION_REQUEST = 4107
