@@ -173,6 +173,30 @@ class AccountApiHttpTest {
     }
 
     @Test
+    fun removingAComputerSendsDeleteAndAcceptsNoContent() {
+        responder = { exchange -> exchange.sendResponseHeaders(204, -1) }
+
+        api().deleteDevice("token", "device-a")
+
+        val request = requests.single()
+        assertEquals("DELETE", request.method)
+        assertEquals("/prod-api/mio/client/v1/mobile/devices/device-a", request.path)
+        assertEquals("Bearer token", request.headers["authorization"])
+        assertEquals("mauwork-mobile", request.headers["x-client"])
+    }
+
+    @Test
+    fun removingAnUnknownComputerIsTyped() {
+        responder = {
+            it.respond(404, """{"code":404,"msg":"device not found","errorCode":"dev/not-found"}""")
+        }
+
+        val failure = assertThrows(AccountFailure::class.java) { api().deleteDevice("token", "gone") }
+
+        assertEquals(AccountFailureKind.DEVICE_NOT_FOUND, failure.kind)
+    }
+
+    @Test
     fun logoutRevokesTheTokenOnTheBusinessPath() {
         api().logout("token")
 

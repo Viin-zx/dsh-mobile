@@ -12,14 +12,14 @@ This APK supports Android 10 or later. iPhone and iPad use the [Safari Home Scre
 
 1. Install and enable the plugin using the [project quick start](../../README.en.md#quick-start). Complete LAN setup from the command line or the computer's **Mobile Access** panel.
 2. Install from [GitHub Releases](https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.4). **The compatibility build is fine for normal use**; you only need the full `-iroh.apk` when the computer side has the experimental iroh channel enabled. Either build installs over an earlier Mauwork build and keeps its pairings. An App from the upstream release line has a different signature: uninstall it once (signing in again restores its computer list), then install — otherwise **do not uninstall the app or clear its data**, that loses pairings.
-3. On the computer, generate a pairing key/link under **Mobile Access → Local network**, or configure a remote provider and generate its remote pairing QR code. In the app, choose the matching connection mode and scan or paste the link.
+3. On the computer, generate a pairing QR code under **Mobile Access → Local network**, or configure a remote provider and generate its remote pairing QR code. In the app, choose the matching connection mode and scan the QR code; a computer found on the local network can also be paired with the one-time pairing key shown on that computer.
 4. Name the computer. The app stores each LAN or remote pairing as its own record. The phone does not need a cpolar, Cloudflare or Tailscale app.
 
-For LAN, the app also offers a scan and manual `https://IP:port` entry. Discovery cannot bypass firewall rules, campus-network isolation or missing routes; use a reachable address or a remote channel when necessary. Browser pairing has its own [connection instructions](../../README.en.md).
+For LAN, the app scans the local network itself; there is no manual address entry. Discovery cannot bypass firewall rules, campus-network isolation or missing routes; use a reachable address or a remote channel when necessary. Browser pairing has its own [connection instructions](../../README.en.md).
 
 ## Devices and settings
 
-The **Paired computers** list shows names, connection types, addresses, reachability and recent connections. Tap a row to connect; long-press or use **More** to rename, check, reorder or delete its local record. New records append to the list; **Move up / Move to top** changes presentation, not the startup choice. **Add computer** accepts a fresh pairing link; pairing the same installation in the same mode retains its custom name.
+The **Paired computers** list shows names, connection types, addresses, reachability and recent connections. Tap a row to connect; long-press or use **More** to rename, check, reorder or delete its local record. New records append to the list; **Move up / Move to top** changes presentation, not the startup choice. **Add computer** accepts a fresh pairing QR code or key; pairing the same installation in the same mode retains its custom name. **My computers** under the account shows computers registered with the signed-in account; its row menu removes a registration from the account so stale or duplicate entries can be cleared, while Mauwork on that computer keeps running and can rejoin the account.
 
 | Location | Setting or action |
 | --- | --- |

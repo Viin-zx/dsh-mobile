@@ -17,7 +17,7 @@ import org.junit.Test
  */
 class BackgroundTaskNotificationTest {
     private val fallbackTitle = "Task finished"
-    private val fallbackBody = "Your DSH task finished"
+    private val fallbackBody = "Your Mauwork task finished"
 
     @Test
     fun titleAndBodyPreferWellFormedEventText() {

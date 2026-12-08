@@ -60,8 +60,8 @@ class LauncherIconLabelTest {
         // Trimming a localized sentence produced " (occhiolino)" in Italian; the summary
         // owns a short caption per key instead of rewriting another locale's wording.
         val source = sourceFile("java/io/github/sayach/dshmobile/MainActivity.kt").readText()
-        assertTrue("the summary must not trim the picker caption", !source.contains("Mascotte balena DSH\")"))
         val settings = source.substringAfter("private fun showSettings(").substringBefore("private fun themeMode(")
+        assertTrue("the summary must not trim the picker caption", !settings.contains("substringBefore(\"(\")"))
         assertTrue(settings.contains("iconShortLabelResource("))
 
         val mapping = source.substringAfter("private fun iconShortLabelResource(key: String): Int")

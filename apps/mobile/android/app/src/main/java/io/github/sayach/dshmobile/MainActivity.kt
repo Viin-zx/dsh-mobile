@@ -1789,7 +1789,7 @@ class MainActivity : Activity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(UiTokens.gapLg), dp(14), dp(UiTokens.gapLg), dp(14))
+            setPadding(dp(UiTokens.gapLg), dp(14), dp(4), dp(14))
             contentDescription = getString(R.string.computer_accessibility, name, statusText)
             isClickable = true
             isFocusable = true
@@ -1844,7 +1844,118 @@ class MainActivity : Activity() {
             ).apply { topMargin = dp(5) },
         )
         row.addView(details, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(
+            toolbarIconButton(R.drawable.ic_more_vertical, R.string.computer_actions).apply {
+                setOnClickListener { showComputerActions(computer) }
+            },
+            LinearLayout.LayoutParams(dp(48), dp(48)),
+        )
+        row.setOnLongClickListener {
+            row.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            showComputerActions(computer)
+            true
+        }
         return row
+    }
+
+    /**
+     * The per-row menu for one account computer.
+     *
+     * The row itself connects, so removal is an explicit second step. A live session
+     * or a connection attempt owns this computer, and removing the row underneath it
+     * would revoke the account registration the session depends on.
+     */
+    private fun showComputerActions(computer: DirectoryComputer) {
+        if (!myComputersVisible || directoryConnectCancellation != null) return
+        if (directorySession?.computer?.deviceId == computer.deviceId) {
+            myComputersStatus?.let { status ->
+                myComputersStatusError = true
+                showStatus(status, R.string.delete_computer_connected, error = true)
+            }
+            return
+        }
+        val name = computer.name.ifEmpty { getString(R.string.computer_platform_unknown) }
+        showActionSheet(
+            name,
+            listOf(
+                Triple(getString(R.string.delete_computer_action), true) { confirmDeleteComputer(computer) },
+            ),
+        )
+    }
+
+    private fun confirmDeleteComputer(computer: DirectoryComputer) {
+        val name = computer.name.ifEmpty { getString(R.string.computer_platform_unknown) }
+        showBottomSheet(getString(R.string.delete_computer_title, name)) { sheet, dialog ->
+            sheet.addView(
+                TextView(this).apply {
+                    setText(R.string.delete_computer_message)
+                    textSize = UiTokens.bodySmallSp
+                    setTextColor(getColor(R.color.app_secondary))
+                    setLineSpacing(dp(3).toFloat(), 1f)
+                },
+                fullWidth().apply { bottomMargin = dp(UiTokens.gapLg) },
+            )
+            sheet.addView(
+                dangerButton(R.string.delete_computer_action) {
+                    dismissSheet(dialog)
+                    performDeleteComputer(computer)
+                },
+                fullWidth().apply { bottomMargin = dp(UiTokens.gapSm) },
+            )
+            sheet.addView(
+                sheetRow(getString(R.string.cancel), onClick = { dismissSheet(dialog) }).apply {
+                    setTextColor(getColor(R.color.app_secondary))
+                },
+                fullWidth(),
+            )
+        }
+    }
+
+    /**
+     * Delete one account row, then drop its locally cached origin tokens.
+     *
+     * A `dev/not-found` answer means the row is already gone, so the local copy is
+     * dropped the same way and the list is re-read.
+     */
+    private fun performDeleteComputer(computer: DirectoryComputer) {
+        if (directoryConnectCancellation != null) return
+        val account = accountSession ?: run { showAccountLogin(); return }
+        if (!myComputersVisible) return
+        val status = myComputersStatus ?: return
+        val name = computer.name.ifEmpty { getString(R.string.computer_platform_unknown) }
+        myComputersStatusOwnedByDirectory = false
+        myComputersStatusError = false
+        showStatus(status, getString(R.string.delete_computer_removing, name))
+        ioExecutor.execute {
+            val result = runCatching { accountApi.deleteDevice(account.accessToken, computer.deviceId) }
+            runOnUiThread {
+                if (isFinishing || isDestroyed || !myComputersVisible) return@runOnUiThread
+                if (accountSession?.accessToken != account.accessToken) return@runOnUiThread
+                val failure = result.exceptionOrNull()
+                if (failure != null) {
+                    if ((failure as? AccountFailure)?.kind == AccountFailureKind.UNAUTHORIZED) {
+                        expireAccountSession()
+                        return@runOnUiThread
+                    }
+                    if ((failure as? AccountFailure)?.kind != AccountFailureKind.DEVICE_NOT_FOUND) {
+                        myComputersStatusError = true
+                        showStatus(
+                            status,
+                            getString(R.string.delete_computer_failed, accountFailureMessage(failure)),
+                            error = true,
+                        )
+                        return@runOnUiThread
+                    }
+                }
+                withCredentialStorage { directoryStore.remove(computer.deviceId) }
+                Toast.makeText(
+                    this,
+                    getString(R.string.delete_computer_removed, name),
+                    Toast.LENGTH_SHORT,
+                ).show()
+                loadMyComputers(manual = true)
+            }
+        }
     }
 
     private fun lastSeenText(computer: DirectoryComputer): String {
@@ -3358,64 +3469,9 @@ class MainActivity : Activity() {
         content.addView(primaryButton(R.string.scan_action, 52) { pairingOrigin = ::showSetup; openScanner() }, fullWidth())
         content.addView(spacer(10))
         content.addView(secondaryButton(R.string.scan_lan, 48) { scanForHarnesses(status, this, results) }, fullWidth())
-        content.addView(sectionLabel(R.string.or_paste_link))
-
-        val manualField = field(
-            R.string.lan_link_hint,
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
-            EditorInfo.IME_ACTION_GO,
-            56,
-            R.string.lan_link_label,
-        )
-        val manualError = inlineError()
-        onFieldEdited(manualField) { clearInlineError(manualField, manualError) }
-        val manualAction = { showManualAddress(manualField, manualError, status) }
-        manualField.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_GO) { showManualAddress(manualField, manualError, status); true } else false
-        }
-        content.addView(manualField, fullWidth())
-        content.addView(manualError, fullWidth())
-        content.addView(spacer(10))
-        content.addView(
-            primaryButton(R.string.pair_and_connect, 52) { showManualAddress(manualField, manualError, status) },
-            fullWidth(),
-        )
         content.addView(spacer(12))
         content.addView(status, fullWidth())
         content.addView(results, fullWidth())
-    }
-
-    /**
-     * A pasted pairing link carries the one-time token, so it can start pairing
-     * directly; a bare address is still accepted and asks for the code next.
-     */
-    private fun showManualAddress(field: EditText, error: TextView, status: TextView) {
-        val raw = field.text.toString().trim()
-        if (raw.isEmpty()) {
-            showInlineError(field, error, getString(R.string.pairing_link_required))
-            return
-        }
-        val link = GatewayConnection.parse(raw)
-        if (link != null && isOriginAllowedForAccessMode(link.origin)
-            && GatewayUrlPolicy.pairingKey(raw) != null
-        ) {
-            clearInlineError(field, error)
-            showPairing(
-                manualHarness(link.origin),
-                prefilledInput = raw,
-                autoConnect = true,
-                returnTo = ::showSetup,
-            )
-            return
-        }
-        val origin = parseManualOrigin(raw)
-        if (origin == null) {
-            showInlineError(field, error, getString(R.string.invalid_pairing_link))
-            showStatus(status, getString(R.string.scan_prompt))
-            return
-        }
-        clearInlineError(field, error)
-        connectManual(origin, status)
     }
 
     private fun showIrohSetup(prefilled: String = "", autoConnect: Boolean = false) {
@@ -3580,50 +3636,9 @@ class MainActivity : Activity() {
         val status = statusLine()
         applyPendingPairingFailure(status)
         content.addView(primaryButton(R.string.scan_remote_qr, 52) { pairingOrigin = ::showRemoteSetup; openScanner() }, fullWidth())
-        content.addView(sectionLabel(R.string.or_paste_link))
-        val linkField = field(
-            R.string.remote_link_hint,
-            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
-            EditorInfo.IME_ACTION_GO,
-            56,
-            R.string.remote_link_label,
-        )
-        val linkError = inlineError()
-        onFieldEdited(linkField) { clearInlineError(linkField, linkError) }
-        val connectAction = { connectRemoteLink(linkField, linkError, status) }
-        linkField.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_GO) { connectAction(); true } else false
-        }
-        content.addView(linkField, fullWidth())
-        content.addView(linkError, fullWidth())
-        content.addView(spacer(10))
-        content.addView(primaryButton(R.string.pair_and_connect, 52) { connectAction() }, fullWidth())
         content.addView(spacer(12))
         content.addView(status, fullWidth())
     }
-
-    private fun connectRemoteLink(field: EditText, error: TextView, status: TextView) {
-        val raw = field.text.toString()
-        if (raw.trim().isEmpty()) {
-            showInlineError(field, error, getString(R.string.pairing_link_required))
-            return
-        }
-        val connection = GatewayConnection.parse(raw.trim())
-        if (connection == null || !isRemoteTunnelHost(connection.origin.host)
-            || GatewayUrlPolicy.pairingKey(raw.trim()) == null) {
-            showInlineError(field, error, getString(R.string.invalid_remote_link))
-            return
-        }
-        clearInlineError(field, error)
-        showPairing(
-            manualHarness(connection.origin),
-            prefilledInput = raw.trim(),
-            autoConnect = true,
-            returnTo = ::showRemoteSetup,
-        )
-    }
-
-    private fun isRemoteTunnelHost(host: String): Boolean = RemoteHostPolicy.isRemoteCandidate(host)
 
     private fun isOriginAllowedForAccessMode(origin: GatewayOrigin): Boolean =
         isOriginAllowed(origin, accessMode)
@@ -4208,28 +4223,6 @@ class MainActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
-    private fun connectManual(origin: GatewayOrigin, status: TextView) {
-        val credential = legacyCredentialForRestore()
-        if (credential != null) {
-            showRestoringTrust()
-            restoreTrustedDevice(origin, credential) {
-                showPairing(manualHarness(origin), returnTo = ::showDeviceList)
-            }
-        } else {
-            showPairing(manualHarness(origin), returnTo = ::showDeviceList)
-        }
-    }
-
-    private fun parseManualOrigin(raw: String): GatewayOrigin? {
-        val trimmed = raw.trim()
-        if (trimmed.isEmpty()) return null
-        GatewayOrigin.parse(trimmed)?.let { return it }
-        if (!trimmed.startsWith("https://", ignoreCase = true)) {
-            return GatewayOrigin.parse("https://$trimmed")
-        }
-        return null
-    }
-
     /** A pairing screen target whose instance id is unknown until a key or CA is provided. */
     private fun manualHarness(origin: GatewayOrigin): DiscoveredHarness =
         DiscoveredHarness(deviceName = "Mauwork", origin = origin, instanceId = "")
@@ -4259,25 +4252,23 @@ class MainActivity : Activity() {
             else showStatus(status, messageResource, error = true)
         }
         val input = pairing.text.toString().trim()
-        val directKey = PairingKey.parse(input)
-        val connection = if (directKey == null) GatewayConnection.parse(input) else null
-        val key = directKey ?: GatewayUrlPolicy.pairingKey(input)
+        val key = PairingKey.parse(input)
         if (key == null) {
             status.setText(R.string.invalid_pairing_key)
             status.visibility = View.VISIBLE
             pairing.requestFocus()
             return
         }
-        // A key is bound to the discovered instance; a pairing link carries its own origin.
-        if (directKey != null && harness.instanceId.isNotEmpty() && key.instanceId != harness.instanceId) {
+        // The key is bound to the instance the QR code pointed at.
+        if (harness.instanceId.isNotEmpty() && key.instanceId != harness.instanceId) {
             status.setText(R.string.invalid_pairing_key)
             status.visibility = View.VISIBLE
             pairing.requestFocus()
             return
         }
-        val origin = if (directKey != null) harness.origin else connection?.origin ?: harness.origin
+        val origin = harness.origin
         if (!isOriginAllowedForAccessMode(origin)) {
-            status.setText(if (accessMode == AccessMode.REMOTE) R.string.invalid_remote_link else R.string.invalid_pairing_key)
+            status.setText(R.string.invalid_pairing_key)
             status.visibility = View.VISIBLE
             button.isEnabled = true
             return
@@ -4696,11 +4687,12 @@ class MainActivity : Activity() {
             return
         }
         val target = PairingScanPolicy.parse(text, accessMode)
-        if (target != null) {
+        val key = GatewayUrlPolicy.pairingKey(text)
+        if (target != null && key != null) {
             accessMode = target.mode
             showPairing(
                 manualHarness(target.connection.origin),
-                prefilledInput = text,
+                prefilledInput = key.serialized(),
                 autoConnect = true,
                 returnTo = pairingOrigin ?: ::showRemoteSetup,
             )

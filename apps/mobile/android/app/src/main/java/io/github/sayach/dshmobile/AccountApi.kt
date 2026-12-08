@@ -9,6 +9,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.URLEncoder
 import javax.net.ssl.SSLException
 
 /** Signed-in account as shown in settings; never carries tokens. */
@@ -310,6 +311,19 @@ internal class AccountApi(
     ) { envelope -> parsePairTicket(envelope.data) ?: invalidResponse() }
 
     /**
+     * Remove one registered computer from this account.
+     *
+     * The backend answers `204 No Content` on success, so no business envelope is expected.
+     *
+     * @param token - account access token.
+     * @param deviceId - backend device id of the computer to remove.
+     */
+    fun deleteDevice(token: String, deviceId: String) {
+        val encoded = URLEncoder.encode(deviceId, Charsets.UTF_8.name()).replace("+", "%20")
+        execute("DELETE", "/mobile/devices/$encoded", null, token, allowEmptySuccess = true) { }
+    }
+
+    /**
      * Revoke this token on the server.
      *
      * @param token - account access token to revoke.
@@ -319,16 +333,17 @@ internal class AccountApi(
     }
 
     private fun <T> get(path: String, token: String?, decode: (AccountEnvelope) -> T): T =
-        execute("GET", path, null, token, decode)
+        execute("GET", path, null, token, decode = decode)
 
     private fun <T> post(path: String, body: JSONObject, token: String? = null, decode: (AccountEnvelope) -> T): T =
-        execute("POST", path, body, token, decode)
+        execute("POST", path, body, token, decode = decode)
 
     private fun <T> execute(
         method: String,
         path: String,
         body: JSONObject?,
         token: String?,
+        allowEmptySuccess: Boolean = false,
         decode: (AccountEnvelope) -> T,
     ): T {
         val connection = try {
@@ -351,6 +366,9 @@ internal class AccountApi(
                 connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             }
             val status = connection.responseCode
+            if (allowEmptySuccess && status == HttpURLConnection.HTTP_NO_CONTENT) {
+                return decode(AccountEnvelope(code = 200, message = "", data = null, errorCode = null))
+            }
             val text = readBounded(if (status >= 400) connection.errorStream else connection.inputStream)
             val envelope = text?.let(::parseAccountEnvelope)
             if (status !in 200..299 || envelope == null || envelope.code != 200) {

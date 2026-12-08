@@ -33,6 +33,14 @@ class PairingTrustTest {
     }
 
     @Test
+    fun serializesAScannedKeyIntoTheFormThePairingScreenAccepts() {
+        val token = "B".repeat(43)
+        assertEquals("dsh1.$instanceId.$token", PairingKey(instanceId, token).serialized())
+        assertEquals("dsh2.$instanceId.$token", PairingKey(instanceId, token, requiresCa = true).serialized())
+        assertEquals(PairingKey(instanceId, token), PairingKey.parse(PairingKey(instanceId, token).serialized()))
+    }
+
+    @Test
     fun rejectsLegacyOrMalformedKeys() {
         assertNull(PairingKey.parse("B".repeat(43)))
         assertNull(PairingKey.parse("dsh1.${"g".repeat(64)}.${"B".repeat(43)}"))

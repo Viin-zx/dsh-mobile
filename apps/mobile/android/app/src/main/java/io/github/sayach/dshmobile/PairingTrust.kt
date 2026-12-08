@@ -6,6 +6,9 @@ import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 
 internal data class PairingKey(val instanceId: String, val token: String, val requiresCa: Boolean = false) {
+    /** The canonical key form the pairing form accepts. */
+    fun serialized(): String = "dsh${if (requiresCa) "2" else "1"}.$instanceId.$token"
+
     companion object {
         private val FORMAT = Regex("^dsh([12])\\.([a-f0-9]{64})\\.([A-Za-z0-9_-]{43})$")
 

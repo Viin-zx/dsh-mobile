@@ -854,7 +854,7 @@ internal class NativeBridge(
         activity.runOnUiThread {
             try {
                 val manager = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                manager.setPrimaryClip(ClipData.newPlainText("DSH Mobile", text))
+                manager.setPrimaryClip(ClipData.newPlainText("Mauwork", text))
                 finishPending(requestId, successJson(requestId, JSONObject().put("ok", true)))
             } catch (_: Exception) {
                 finishPending(requestId, errorJson("failed", "native operation failed", requestId))
@@ -1047,7 +1047,7 @@ internal class NativeBridge(
                 activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) ||
             !NotificationManagerCompat.from(activity).areNotificationsEnabled()
         ) {
-            finishPending(requestId, errorJson("permission_required", "enable task notifications in DSH General settings", requestId))
+            finishPending(requestId, errorJson("permission_required", "enable task notifications in Mauwork General settings", requestId))
             return
         }
         activity.runOnUiThread {
