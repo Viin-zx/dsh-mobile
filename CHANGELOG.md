@@ -7,6 +7,10 @@ Notable changes are recorded here. GitHub Releases provide the downloadable pack
 - **Tailscale Funnel works on macOS, and the plugin no longer carries three binaries.** The Funnel helper used to ship inside the plugin tarball for Windows x64, Linux x64 and Linux arm64, which made the package 74.6 MB unpacked — and made macOS support impossible, because two more helpers would have added another 40 MB. Each target is now its own optional npm package (`dsh-mobile-funnel-<platform>-<arch>`) that npm selects by `os`/`cpu`, so an install carries exactly one helper; the plugin's unpacked size drops to 9.2 MB, and macOS x64/arm64 are supported for the first time. The helpers are built from the same `native/funnel-host` sources with the same Go toolchain flags, so the existing three are byte-identical to what shipped before. The plugin does not reproduce the binaries itself: it resolves its platform's package, whose binaries live in this repository under `packages/funnel-*`.
 
 
+## 0.8.26 - 2026-12-08
+
+- **The Mobile access panel no longer offers Copy pairing link.** Generating the pairing QR code is now the panel's only pairing action: it expands and shows the QR without also writing a link to the clipboard. The loopback tunnel keeps its own copy-link action, because that address must be opened in a phone browser. The Android App already pairs by QR code or one-time key rather than a pasted link, so the panel now matches it.
+
 ## Android 0.0.6 - 2026-12-08
 
 - **「添加电脑」入口下线。** 设备列表底部不再提供「添加电脑」按钮与弹窗（含局域网访问、远程访问选项）；已登录账号继续从「我的电脑」选择电脑，未登录或临时使用可从设置 → 扫码连接扫描配对二维码。

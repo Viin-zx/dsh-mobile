@@ -33,7 +33,7 @@
   <a href="#兼容性">兼容性</a> ·
   <a href="docs/README.md">文档</a> ·
   <a href="#贡献者">贡献者</a> ·
-  <a href="https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.25">更新记录</a> ·
+  <a href="https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.26">更新记录</a> ·
   <a href="README.en.md">English</a>
 </p>
 
@@ -41,19 +41,19 @@
 >
 > **使用 iPhone 或 iPad？** 可以用 Safari 访问，或[添加到主屏幕作为 Web App（PWA）使用](<#iphone-与-ipad主屏幕-web-apppwa>)，无需下载原生 iOS App。
 >
-> **当前正式版本：0.8.25**。插件与 Android App 独立更新；插件改为固定包名安装与更新（`@mauwork/mobile-access`，不带版本号），插件页「检查更新」改读本项目的发布目录。Android App 0.0.5 为当前正式版：界面、通知与报错文案统一为 Mauwork，账号下的「我的电脑」可逐行移除过期或重复登记，局域网与远程设置页不再提供粘贴配对链接（扫码配对与一次性配对密钥保留）。App 自 0.0.1 起使用 Mauwork 自有签名（旧签名版本需卸载一次后重装，账号登录会恢复电脑列表）。[插件更新与下载](https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.25) · [完整更新记录](CHANGELOG.md)。
+> **当前正式版本：0.8.26**。插件与 Android App 独立更新；插件改为固定包名安装与更新（`@mauwork/mobile-access`，不带版本号），插件页「检查更新」改读本项目的发布目录。Android App 0.0.6 为当前正式版：设备列表不再提供「添加电脑」入口与局域网「开始扫描」，移动访问面板不再提供「复制配对链接」，面板配对统一使用二维码（回环隧道保留复制链接）；已登录账号从「我的电脑」连接，未登录或临时使用从设置 → 扫码连接扫描二维码，一次性配对密钥保留。App 自 0.0.1 起使用 Mauwork 自有签名（旧签名版本需卸载一次后重装，账号登录会恢复电脑列表）。[插件更新与下载](https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.26) · [完整更新记录](CHANGELOG.md)。
 >
 > **版本说明**：自插件 **0.6.2** 起，Android App 与插件改为独立发布（当时 App 仍为 0.6.1）；App 自 0.6.2 起使用独立编号，版本号无需一致；插件升级不代表 App 需要同步升级。App 图标可在设置中更换，不影响版本与配对。[兼容说明](#兼容性)。
 >
 > **国内 AtomGit 托管**：[saya-ch/dsh-mobile](https://atomgit.com/saya-ch/dsh-mobile)，由 GitHub 主仓自动同步。
 
 <p align="center">
-  <a href="https://github.com/Viin-zx/dsh-mobile/releases/download/android-v0.0.5/dsh-mobile-android-v0.0.5.apk"><img src="https://raw.githubusercontent.com/Viin-zx/dsh-mobile/main/assets/brand/app-icon-rounded.svg?v=ecdd13c4e227" alt="Mauwork 安卓应用图标" width="64" height="64"></a>
+  <a href="https://github.com/Viin-zx/dsh-mobile/releases/download/android-v0.0.6/dsh-mobile-android-v0.0.6.apk"><img src="https://raw.githubusercontent.com/Viin-zx/dsh-mobile/main/assets/brand/app-icon-rounded.svg?v=ecdd13c4e227" alt="Mauwork 安卓应用图标" width="64" height="64"></a>
   <br>
-  <b>Android App 0.0.5</b>
-  &nbsp;<a href="https://github.com/Viin-zx/dsh-mobile/releases/download/android-v0.0.5/dsh-mobile-android-v0.0.5.apk">兼容版</a>
-  · <a href="https://github.com/Viin-zx/dsh-mobile/releases/download/android-v0.0.5/dsh-mobile-android-v0.0.5-iroh.apk">64 位完整版</a>
-  · <a href="https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.5">版本说明</a>
+  <b>Android App 0.0.6</b>
+  &nbsp;<a href="https://github.com/Viin-zx/dsh-mobile/releases/download/android-v0.0.6/dsh-mobile-android-v0.0.6.apk">兼容版</a>
+  · <a href="https://github.com/Viin-zx/dsh-mobile/releases/download/android-v0.0.6/dsh-mobile-android-v0.0.6-iroh.apk">64 位完整版</a>
+  · <a href="https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.6">版本说明</a>
 </p>
 
 Mauwork 是一个 DeepSeek Harness 插件，让手机浏览器或 Android App 通过局域网，或经账号目录中继分配的远程地址连接电脑。手机可以继续使用电脑上的会话、工作区、消息和工具。电脑端分别启停局域网与远程连接、管理配对授权；Android App 统一显示已配对电脑。插件不修改 DeepSeek Harness 源码。

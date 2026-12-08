@@ -28,7 +28,7 @@
   <a href="#compatibility">Compatibility</a> ·
   <a href="docs/README.md">Documentation</a> ·
   <a href="#contributors">Contributors</a> ·
-  <a href="https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.25">Release notes</a> ·
+  <a href="https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.26">Release notes</a> ·
   <a href="README.md">简体中文</a>
 </p>
 
@@ -36,19 +36,19 @@
 >
 > **Using an iPhone or iPad?** Use Safari or [add Mauwork to your Home Screen as a web app (PWA)](<#iphone-and-ipad-home-screen-web-app-pwa>)—no native iOS download needed.
 >
-> **Current stable release: 0.8.25**. The plugin and the Android app update independently; the plugin now installs and updates by its fixed package name (`@mauwork/mobile-access`, no version suffix), and the panel's update check reads this project's release catalog. Android app 0.0.5 is the current stable build — interface, notification and error wording is unified as Mauwork, rows under My computers can be removed to clear stale or duplicate registrations, and LAN and remote setup no longer offer pasting a pairing link (QR pairing and one-time pairing keys remain). Since 0.0.1 the app uses the Mauwork signing identity (an App from the earlier line must be uninstalled once; signing in again restores its computer list). [Plugin update and download](https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.25) · [Full changelog](CHANGELOG.md).
+> **Current stable release: 0.8.26**. The plugin and the Android app update independently; the plugin installs and updates by its fixed package name (`@mauwork/mobile-access`, no version suffix), and the panel's update check reads this project's release catalog. Android app 0.0.6 is the current stable build — the device list no longer offers Add computer or a LAN Start scanning action, and the Mobile access panel no longer offers Copy pairing link, using its pairing QR code instead (the loopback tunnel keeps its copy-link action); signed-in users connect from My computers, and signed-out or temporary phones scan from Settings → Scan, with one-time pairing keys unchanged. Since 0.0.1 the app uses the Mauwork signing identity (an App from the earlier line must be uninstalled once; signing in again restores its computer list). [Plugin update and download](https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.26) · [Full changelog](CHANGELOG.md).
 >
 > **Version policy**: from plugin **0.6.2** the Android app and plugin ship as independent releases (the app was still 0.6.1 then), and the app has used its own version numbers since app **0.6.2**. Their numbers do not need to match, and a plugin update does not imply an app update. The app icon can be switched from the Paired computers settings; it does not affect versions or pairings. [Compatibility notes](#compatibility).
 >
 > **Hosted on AtomGit (China)**: [saya-ch/dsh-mobile](https://atomgit.com/saya-ch/dsh-mobile), synced from this repository.
 
 <p align="center">
-  <a href="https://github.com/Viin-zx/dsh-mobile/releases/download/android-v0.0.5/dsh-mobile-android-v0.0.5.apk"><img src="https://raw.githubusercontent.com/Viin-zx/dsh-mobile/main/assets/brand/app-icon-rounded.svg?v=ecdd13c4e227" alt="Mauwork Android app icon" width="64" height="64"></a>
+  <a href="https://github.com/Viin-zx/dsh-mobile/releases/download/android-v0.0.6/dsh-mobile-android-v0.0.6.apk"><img src="https://raw.githubusercontent.com/Viin-zx/dsh-mobile/main/assets/brand/app-icon-rounded.svg?v=ecdd13c4e227" alt="Mauwork Android app icon" width="64" height="64"></a>
   <br>
-  <b>Android app 0.0.5</b>
-  &nbsp;<a href="https://github.com/Viin-zx/dsh-mobile/releases/download/android-v0.0.5/dsh-mobile-android-v0.0.5.apk">compatibility</a>
-  · <a href="https://github.com/Viin-zx/dsh-mobile/releases/download/android-v0.0.5/dsh-mobile-android-v0.0.5-iroh.apk">64-bit full</a>
-  · <a href="https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.5">release notes</a>
+  <b>Android app 0.0.6</b>
+  &nbsp;<a href="https://github.com/Viin-zx/dsh-mobile/releases/download/android-v0.0.6/dsh-mobile-android-v0.0.6.apk">compatibility</a>
+  · <a href="https://github.com/Viin-zx/dsh-mobile/releases/download/android-v0.0.6/dsh-mobile-android-v0.0.6-iroh.apk">64-bit full</a>
+  · <a href="https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.6">release notes</a>
 </p>
 
 Mauwork is a DeepSeek Harness plugin that lets a mobile browser or the Android app connect over a protected LAN or through a remote address allocated by the account-directory relay. The phone reaches the computer's sessions, Workspaces, messages and tools. The computer manages LAN and remote connections and pairing authorizations separately; the Android app lists paired computers together. The plugin does not modify DeepSeek Harness source.

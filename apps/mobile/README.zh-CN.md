@@ -4,14 +4,14 @@
 
 DeepSeek Harness 是这个社区维护的 Android WebView App 的显示名称。它直接打开插件提供的已认证 HTTPS 页面，不打包另一套 DSH 前端；App 与手机浏览器获得相同的 DSH 功能，以及电脑端配置的移动页面定制。
 
-当前正式 App 为 **0.0.5**；构建号为 101。插件和 App 各自更新，**升级插件一般不需要重装 App**。此次改进见 [0.0.5 更新](#005-更新)。
+当前正式 App 为 **0.0.6**；构建号为 102。插件和 App 各自更新，**升级插件一般不需要重装 App**。此次改进见 [0.0.6 更新](#006-更新)。
 
 此 APK 支持 Android 10 及以上系统。iPhone 和 iPad 使用 [Safari 主屏幕 Web App 与可选网页推送](../../docs/WEB_PUSH.md)，不安装 Android 包；本项目不分发原生 iOS App。
 
 ## 安装与配对
 
 1. 按[项目快速开始](../../README.md#快速开始)安装并启用插件。局域网配置可通过命令行或电脑端的 **移动访问** 面板完成。
-2. 从 [GitHub Releases](https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.5) 下载安装。**平时用兼容版就行**；只有电脑端开了实验性 iroh 通道，才需要完整版 `-iroh.apk`。两个包都可在 Mauwork 旧版上直接覆盖并保留配对；从上游签名版本过来则签名不同，需先卸载一次（重新登录会恢复电脑列表）再安装——除此之外**不要卸载旧版或清除数据**，那会丢配对。
+2. 从 [GitHub Releases](https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.6) 下载安装。**平时用兼容版就行**；只有电脑端开了实验性 iroh 通道，才需要完整版 `-iroh.apk`。两个包都可在 Mauwork 旧版上直接覆盖并保留配对；从上游签名版本过来则签名不同，需先卸载一次（重新登录会恢复电脑列表）再安装——除此之外**不要卸载旧版或清除数据**，那会丢配对。
 3. 在电脑 **移动访问 → 局域网访问** 中生成配对二维码（已登记账号中继时会指向中继地址）。在 App 登录同一账号后从 **我的电脑** 选择电脑；未登录或临时使用时可打开 **设置 → 扫码连接** 扫描二维码，App 会按二维码中的连接方式配对。
 4. 为电脑命名。每条局域网或远程配对单独保存；手机无需安装 cpolar、Cloudflare 或 Tailscale App。
 
@@ -37,6 +37,10 @@ App 以登录账号为主要入口，已配对电脑的地址变化仍会自动�
 页面缩放影响整个网页，与按地址保存的文字偏好不同。App 专属操作只在原生 Bridge 支持时显示。原生页面跟随 Android 系统语言，支持简体中文、英文和意大利文；网页跟随 DSH 选择的语言，当前 DSH 尚未提供意大利语。
 
 删除本机记录会移除保存的设备令牌和固定 CA，不等于撤销电脑授权或清除所有 WebView 短期 Cookie。需要立即终止访问时，请修改账号密码并关闭电脑的局域网访问。Android“清除应用数据”会删除全部配对和网页数据，不是普通重连的处理步骤。
+
+## 0.0.6 更新
+
+设备列表底部不再提供「添加电脑」按钮与弹窗（含局域网访问、远程访问选项），局域网「开始扫描」也一并下线；已配对电脑的自动发现、重连与续期不变。已登录账号继续从「我的电脑」选择电脑，未登录或临时使用可从设置 → 扫码连接扫描配对二维码。构建号 102，可直接覆盖 0.0.5。
 
 ## 0.0.5 更新
 
@@ -254,7 +258,7 @@ Set-Location apps/mobile/android
 
 当前源码的 Debug 构建使用包名 `io.github.sayach.dshmobile.debug` 与 `-debug` 版本后缀，可与正式 App 并存，存储和配对彼此独立。它不会升级或迁移旧版无后缀 Debug 应用；切换包名时应保留旧应用和数据，不要为此卸载或清除。Release 构建继续使用 `io.github.sayach.dshmobile` 与既定正式签名。
 
-已核验的正式版本为 [Android 0.0.5](https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.5)，构建 101。兼容版与完整版分别附有对应的 `.sha256` 校验文件；两个公开下载均使用 Mauwork 发布签名及包名 `io.github.sayach.dshmobile`，从上游版本过来的 App 需先卸载一次再安装。旧版本历史集中在 [CHANGELOG](../../CHANGELOG.md)。
+已核验的正式版本为 [Android 0.0.6](https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.6)，构建 102。兼容版与完整版分别附有对应的 `.sha256` 校验文件；两个公开下载均使用 Mauwork 发布签名及包名 `io.github.sayach.dshmobile`，从上游版本过来的 App 需先卸载一次再安装。旧版本历史集中在 [CHANGELOG](../../CHANGELOG.md)。
 
 ## 验收与已知限制
 
