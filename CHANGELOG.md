@@ -7,6 +7,12 @@ Notable changes are recorded here. GitHub Releases provide the downloadable pack
 - **Tailscale Funnel works on macOS, and the plugin no longer carries three binaries.** The Funnel helper used to ship inside the plugin tarball for Windows x64, Linux x64 and Linux arm64, which made the package 74.6 MB unpacked — and made macOS support impossible, because two more helpers would have added another 40 MB. Each target is now its own optional npm package (`dsh-mobile-funnel-<platform>-<arch>`) that npm selects by `os`/`cpu`, so an install carries exactly one helper; the plugin's unpacked size drops to 9.2 MB, and macOS x64/arm64 are supported for the first time. The helpers are built from the same `native/funnel-host` sources with the same Go toolchain flags, so the existing three are byte-identical to what shipped before. The plugin does not reproduce the binaries itself: it resolves its platform's package, whose binaries live in this repository under `packages/funnel-*`.
 
 
+## Android 0.0.6 - 2026-12-08
+
+- **「添加电脑」入口下线。** 设备列表底部不再提供「添加电脑」按钮与弹窗（含局域网访问、远程访问选项）；已登录账号继续从「我的电脑」选择电脑，未登录或临时使用可从设置 → 扫码连接扫描配对二维码。
+- **局域网「开始扫描」下线。** 已配对电脑的自动发现、重连与续期不受影响，但不再提供手动扫描局域网或手动输入地址的入口；扫码配对仍要求手机能访问电脑的 HTTPS 入口。
+- 构建号 102，可直接覆盖 0.0.5。
+
 ## 0.8.25 - 2026-12-08
 
 - **The plugin installs and updates by a fixed package name again.** With npm publishing unavailable, installs used a versioned tarball URL, so every release needed a new command and the panel's update check looked at an npm name this project does not publish. The download site now also serves an npm-style version catalog for `@mauwork/mobile-access`, and the desktop host points that scope at it, so `dsh plugin --profile desktop add @mauwork/mobile-access` resolves the latest release like npm. Profiles installed from a versioned URL must reinstall once by package name to use the update check.
