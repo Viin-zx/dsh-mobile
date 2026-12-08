@@ -4,14 +4,14 @@ export const MOBILE_CONTROL_MESSAGES = {
   en: {
     mobileAccess: 'Mobile access', collapseMobileAccess: 'Collapse Mobile access', downloadAndroid: 'Download latest Android app', downloadAndroidVersion: 'Download latest Android app · v{version}',    downloadAndroidVersionSize: 'Download latest Android app · v{version} · {size} MB',  downloadAndroidAria: 'Download the latest Android app', downloadAndroidVersionAria: 'Download Android app v{version}', updatePlugin: 'Update plugin', updatePluginAria: 'Update Mauwork to v{version}', updatingPlugin: 'Updating…', pluginUpdatedRestart: 'Updated to v{version}. Restart DSH to apply it.', pluginUpdateFailed: 'Update failed: {error}', updateTo: 'Update to v{version}', updateNotice: 'Restart DSH after installing. Existing apps and paired devices need no re-pairing; unsure about the desktop version? Check the README compatibility table.', updateNotesEmpty: 'No release notes fetched — updating is still fine; full details on the GitHub Release page.', updateNow: 'Update now', updateLater: 'Not now',
     lan: 'Local network',  remote: 'Remote', lanAccess: 'Local network access',  browserAccess: 'Browser access',  loadingStatus: 'Loading status…',
-    generateCopyKey: 'Generate pairing QR code', copyPairLink: 'Copy pairing link', connectedDevices: 'Connected devices', pairingQr: 'Pairing QR code',
+    generateCopyKey: 'Generate pairing QR code', connectedDevices: 'Connected devices', pairingQr: 'Pairing QR code',
 
 
 
 
 
     lanOn: 'Local network access is on.', lanOff: 'Local network access is off.',   qrGenerated: 'LAN QR code generated. Scan it from the app.', qrPlaceholder: 'Tap “Generate pairing QR code” to show the pairing QR.',     pairingExpires: 'Pairing QR valid until {time}. Regenerating invalidates the old code.', pairingExpired: 'The pairing QR has expired. Generate a new one.',             enableLan: 'Enable local network access', disableLan: 'Disable local network access',
-    keyGenerationFailed: 'Could not generate a pairing key.',  linkCopied: 'Pairing link copied. Send it to the phone and paste it into the app or open it in a browser.', copySecret: 'Copy {kind}: {value}',  pairingLink: 'pairing link', noDevices: 'No connected devices.',  device: 'Device',
+    keyGenerationFailed: 'Could not generate a pairing key.',  linkCopied: 'Pairing link copied. Send it to the phone and open it in a browser.', copySecret: 'Copy {kind}: {value}',  pairingLink: 'pairing link', noDevices: 'No connected devices.',  device: 'Device',
     ready: 'Ready',
 
 
@@ -20,9 +20,9 @@ export const MOBILE_CONTROL_MESSAGES = {
   it: {
     mobileAccess: 'Accesso mobile', collapseMobileAccess: 'Riduci Accesso mobile', downloadAndroid: 'Scarica l’ultima app Android', downloadAndroidVersion: 'Scarica l’ultima app Android · v{version}',    downloadAndroidVersionSize: 'Scarica l’ultima app Android · v{version} · {size} MB',  downloadAndroidAria: 'Scarica l’ultima app Android', downloadAndroidVersionAria: 'Scarica l’app Android v{version}', updatePlugin: 'Aggiorna plugin', updatePluginAria: 'Aggiorna Mauwork alla v{version}', updatingPlugin: 'Aggiornamento…', pluginUpdatedRestart: 'Aggiornato alla v{version}. Riavvia DSH per applicarlo.', pluginUpdateFailed: 'Aggiornamento non riuscito: {error}', updateTo: 'Aggiorna alla v{version}', updateNotice: 'Riavvia DSH dopo l’installazione. Le app esistenti e i dispositivi già associati non richiedono ri-associazione; in caso di dubbi sulla versione desktop, consulta la tabella di compatibilità nel README.', updateNotesEmpty: 'Note di rilascio non recuperate — l’aggiornamento resta possibile; dettagli nella pagina Release su GitHub.', updateNow: 'Aggiorna ora', updateLater: 'Non ora',
     lan: 'Rete locale',  remote: 'Remoto', lanAccess: 'Accesso rete locale',  browserAccess: 'Accesso browser',  loadingStatus: 'Lettura stato…',
-    generateCopyKey: 'Genera codice QR di abbinamento', copyPairLink: 'Copia link di abbinamento', connectedDevices: 'Dispositivi connessi', pairingQr: 'Codice QR di abbinamento',
+    generateCopyKey: 'Genera codice QR di abbinamento', connectedDevices: 'Dispositivi connessi', pairingQr: 'Codice QR di abbinamento',
 
-    lanOn: 'Accesso dalla rete locale attivo.', lanOff: 'Accesso dalla rete locale disattivato.',   qrGenerated: 'Codice QR LAN generato. Scansionalo dall’app.', qrPlaceholder: 'Tocca «Genera codice QR di abbinamento» per mostrare il QR.',     pairingExpires: 'QR di abbinamento valido fino a {time}. Rigenerare invalida il vecchio codice.', pairingExpired: 'Il QR di abbinamento è scaduto. Generane uno nuovo.',             enableLan: 'Attiva accesso rete locale', disableLan: 'Disattiva accesso rete locale', keyGenerationFailed: 'Impossibile generare la chiave di abbinamento.',  linkCopied: 'Link di abbinamento copiato. Invialo al telefono e incollalo nell’app oppure aprilo nel browser.', copySecret: 'Copia {kind}: {value}',  pairingLink: 'link di abbinamento', noDevices: 'Nessun dispositivo connesso.',  device: 'Dispositivo', ready: 'Pronto',
+    lanOn: 'Accesso dalla rete locale attivo.', lanOff: 'Accesso dalla rete locale disattivato.',   qrGenerated: 'Codice QR LAN generato. Scansionalo dall’app.', qrPlaceholder: 'Tocca «Genera codice QR di abbinamento» per mostrare il QR.',     pairingExpires: 'QR di abbinamento valido fino a {time}. Rigenerare invalida il vecchio codice.', pairingExpired: 'Il QR di abbinamento è scaduto. Generane uno nuovo.',             enableLan: 'Attiva accesso rete locale', disableLan: 'Disattiva accesso rete locale', keyGenerationFailed: 'Impossibile generare la chiave di abbinamento.',  linkCopied: 'Link di abbinamento copiato. Invialo al telefono e aprilo nel browser.', copySecret: 'Copia {kind}: {value}',  pairingLink: 'link di abbinamento', noDevices: 'Nessun dispositivo connesso.',  device: 'Dispositivo', ready: 'Pronto',
 
                       requestFailed: 'Richiesta non riuscita: {error}', pluginNotActive: 'Il plugin non è attivo. Se è stato appena installato o rimosso, riavvia DSH e ricarica la pagina.', wsPathsTitle: 'Percorsi WebSocket di terze parti', wsPathsIntro: 'Quando un plugin installato non riesce a connettersi (per esempio un terminale laterale o un pannello live), di solito è perché i suoi percorsi di connessione non sono ancora stati approvati. Tutto ciò che richiede attenzione è elencato qui sotto: un clic su “Consenti” risolve.', wsPathsPlaceholder: '/sidebar/ws/terminal', wsPathsAdd: 'Consenti percorso', wsPathsRemove: 'Rimuovi', wsPathsEmpty: 'Non serve configurare nulla per ora. Se in seguito un plugin non riesce a connettersi, qui compariranno opzioni con un clic.', wsPathsInvalid: 'Inserisci un percorso esatto che inizi con / (senza query).', wsPathsDetected: 'Una connessione di un plugin è stata bloccata — premi Consenti per lasciarla passare', wsPathsAllow: 'Consenti', wsPathsAllowAll: 'Consenti tutti', wsPathsGroupMeta: '{n} percorsi · bloccati {m} volte', wsPathsNewBlocked: 'Nuove connessioni di terze parti bloccate — apri la diagnostica', wsPathsAdvancedToggle: 'Aggiungi percorsi manualmente (avanzato)', wsPathsAnnounce: '{n} connessioni di plugin in attesa di approvazione', wsPathsAdvancedHint: 'Le voci manuali servono raramente: usa i pulsanti qui sopra. Compila solo se conosci il percorso esatto.'
   },
@@ -30,12 +30,12 @@ export const MOBILE_CONTROL_MESSAGES = {
   } satisfies Record<MobileControlLocale, Record<string, string>>
 
 Object.assign(MOBILE_CONTROL_MESSAGES.zh, {
-  pairingAdvanced: '其他配对方式（二维码 / 链接）',
-  pairingAdvancedHint: '推荐在手机上登录同一账号，从「我的电脑」直接连接。二维码与配对链接适合未登录或临时使用的手机。',
+  pairingAdvanced: '其他配对方式（二维码）',
+  pairingAdvancedHint: '推荐在手机上登录同一账号，从「我的电脑」直接连接。二维码适合未登录或临时使用的手机。',
   mobileAccess: '移动访问', collapseMobileAccess: '收起移动访问', downloadAndroid: '下载最新 Android App', downloadAndroidVersion: '下载最新 Android App · v{version}',    downloadAndroidVersionSize: '下载最新 Android App · v{version} · {size} MB',  downloadAndroidAria: '下载最新版 Android App', downloadAndroidVersionAria: '下载 Android App v{version}', updatePlugin: '更新插件', updatePluginAria: '将 Mauwork 更新至 v{version}', updatingPlugin: '正在更新…', pluginUpdatedRestart: '插件已更新至 v{version}，重启 DSH 后生效。', pluginUpdateFailed: '更新失败：{error}', updateTo: '更新到 v{version}', updateNotice: '安装后需重启 DSH。现有 App 与已配对设备无需重新配对；电脑端版本不确定时，先对照 README 兼容表。', updateNotesEmpty: '未取到最新版更新说明，仍可继续更新；详情见 GitHub Release 页。', updateNow: '立即更新', updateLater: '暂不', lan: '局域网',  remote: '远程', lanAccess: '局域网访问',  browserAccess: '浏览器访问',  loadingStatus: '正在读取状态…',
-  generateCopyKey: '生成配对二维码', copyPairLink: '复制配对链接', connectedDevices: '已连接设备', pairingQr: '配对二维码',
+  generateCopyKey: '生成配对二维码', connectedDevices: '已连接设备', pairingQr: '配对二维码',
 
-           lanOn: '局域网访问已开启。', lanOff: '局域网访问已关闭。',   qrGenerated: '局域网二维码已生成，用 App 扫描。', qrPlaceholder: '点击「生成配对二维码」显示配对二维码。',     pairingExpires: '配对二维码有效期至 {time}。重新生成会使旧码失效。', pairingExpired: '配对二维码已过期，请重新生成。',             enableLan: '开启局域网访问', disableLan: '关闭局域网访问', keyGenerationFailed: '无法生成配对密钥。',  linkCopied: '配对链接已复制，发给手机后 App 粘贴或浏览器打开即可配对。', copySecret: '请复制{kind}：{value}',  pairingLink: '配对链接', noDevices: '暂无已连接设备。',  device: '设备', ready: '已就绪',
+           lanOn: '局域网访问已开启。', lanOff: '局域网访问已关闭。',   qrGenerated: '局域网二维码已生成，用 App 扫描。', qrPlaceholder: '点击「生成配对二维码」显示配对二维码。',     pairingExpires: '配对二维码有效期至 {time}。重新生成会使旧码失效。', pairingExpired: '配对二维码已过期，请重新生成。',             enableLan: '开启局域网访问', disableLan: '关闭局域网访问', keyGenerationFailed: '无法生成配对密钥。',  linkCopied: '配对链接已复制，发送到手机后在浏览器中打开即可配对。', copySecret: '请复制{kind}：{value}',  pairingLink: '配对链接', noDevices: '暂无已连接设备。',  device: '设备', ready: '已就绪',
 
 
                     requestFailed: '请求失败：{error}', pluginNotActive: '插件尚未生效。若刚安装或移除插件，请重启 DSH 后刷新页面。', wsPathsTitle: '第三方 WebSocket 路径', wsPathsIntro: '插件（如侧边栏终端、实时面板）连不上时，通常是它的连接路径还没放行。下面列出需要处理的项，点「允许」即可。', wsPathsPlaceholder: '/sidebar/ws/terminal', wsPathsAdd: '允许该路径', wsPathsRemove: '移除', wsPathsEmpty: '目前无需任何设置。以后有插件连不上，会在这里出现可一键放行的选项。', wsPathsInvalid: '请输入以 / 开头的确切路径（不带 query）。', wsPathsDetected: '有插件连接被拦截——点「允许」放行', wsPathsAllow: '允许', wsPathsAllowAll: '全部允许', wsPathsGroupMeta: '{n} 条路径 · 共拦截 {m} 次', wsPathsNewBlocked: '发现被拦截的第三方连接，去诊断页查看', wsPathsAdvancedToggle: '手动添加路径（高级）', wsPathsAnnounce: '{n} 条插件连接等待放行', wsPathsAdvancedHint: '通常不需要手动填写：用上方按钮即可。只有当你确切知道所需路径时才填。'
@@ -425,8 +425,8 @@ export const DIAGNOSTIC_REASON_MESSAGES = {
 
 // ── 接入既有 frps（attach）与自签穿透档：三语必须同时补齐（N12 断言键集一致） ──
 Object.assign(MOBILE_CONTROL_MESSAGES.en, {
-  pairingAdvanced: 'Other pairing methods (QR code and link)',
-  pairingAdvancedHint: 'Sign in to the same account on the phone and connect from My computers. The QR code and pairing link are fallbacks for signed-out or temporary phones.',
+  pairingAdvanced: 'Other pairing methods (QR code)',
+  pairingAdvancedHint: 'Sign in to the same account on the phone and connect from My computers. The QR code is a fallback for signed-out or temporary phones.',
   phoneLinkEntry: 'Phone', openPhoneLink: 'Open phone connection', phoneLinkTitle: 'Phone connection',
   directoryIntro: 'Register this computer with your Mauwork account so phones signed in to the same account can connect. Pairing requests appear here for approval.',
   directoryRequireApproval: 'New phones wait here until you allow them.',
@@ -495,8 +495,8 @@ Object.assign(MOBILE_CONTROL_MESSAGES.zh, {
   })
 
 Object.assign(MOBILE_CONTROL_MESSAGES.it, {
-  pairingAdvanced: 'Altri metodi di abbinamento (codice QR e link)',
-  pairingAdvancedHint: 'Accedi allo stesso account sul telefono e collegati da I miei computer. Codice QR e link di abbinamento sono alternative per telefoni non connessi o temporanei.',
+  pairingAdvanced: 'Altri metodi di abbinamento (codice QR)',
+  pairingAdvancedHint: 'Accedi allo stesso account sul telefono e collegati da I miei computer. Il codice QR è un’alternativa per telefoni non connessi o temporanei.',
   phoneLinkEntry: 'Telefono', openPhoneLink: 'Apri collegamento telefono', phoneLinkTitle: 'Collegamento telefono',
   directoryIntro: 'Registra questo computer con il tuo account Mauwork: i telefoni con lo stesso account possono collegarsi e le richieste di abbinamento compaiono qui.',
   directoryRequireApproval: 'I nuovi telefoni attendono qui la tua approvazione.',

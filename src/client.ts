@@ -1034,7 +1034,6 @@ function installControl(ctx: ClientContext): { remove: () => void; toggle: () =>
   access.append(accessLabel, accessLink)
   const qrBox = element('div', 'dsh-mobile-control__qr')
   const lanPairingValidity = element('p', 'dsh-mobile-control__component-status'); lanPairingValidity.hidden = true
-  let activeLanPairUrl = ''
   let activeLanLoopbackPairUrl = ''
   let activeLanPairExpiresAt = 0
   let lanPairingBusy = false
@@ -1043,7 +1042,6 @@ function installControl(ctx: ClientContext): { remove: () => void; toggle: () =>
   const actions = element('div', 'dsh-mobile-control__actions')
   const toggle = element('button', 'dsh-mobile-control__secondary'); toggle.type = 'button'
   const pair = element('button', 'dsh-mobile-control__primary'); pair.type = 'button'; pair.textContent = t('generateCopyKey')
-  const linkPair = element('button', 'dsh-mobile-control__secondary'); linkPair.type = 'button'; linkPair.textContent = t('copyPairLink')
   // Shown only when the gateway reported a loopback address, so a LAN-only setup never
   // offers a link it cannot honour.
   const loopbackPair = element('button', 'dsh-mobile-control__secondary dsh-mobile-control__loopback-pair'); loopbackPair.type = 'button'; loopbackPair.hidden = true; loopbackPair.textContent = t('loopbackPairCopy')
@@ -1256,7 +1254,7 @@ function installControl(ctx: ClientContext): { remove: () => void; toggle: () =>
   const pairingAdvanced = element('details', 'dsh-mobile-control__details')
   const pairingAdvancedSummary = element('summary'); pairingAdvancedSummary.textContent = t('pairingAdvanced')
   const pairingAdvancedHint = element('p', 'dsh-mobile-control__component-note'); pairingAdvancedHint.textContent = t('pairingAdvancedHint')
-  pairingAdvanced.append(pairingAdvancedSummary, pairingAdvancedHint, qrBox, lanPairingValidity, pair, linkPair, loopbackPair)
+  pairingAdvanced.append(pairingAdvancedSummary, pairingAdvancedHint, qrBox, lanPairingValidity, pair, loopbackPair)
   header.append(title, headerActions); actions.append(toggle)
   lanView.append(lanSetup, lanChange, access, status, actions, pairingAdvanced, trustedNetworks, loopbackTunnel)
   diagnosticsView.append(diagnosticsIntro, diagnosticsSummary, diagnosticsToolbar, diagnosticsFeedback, diagnosticsChecks, wsPathsSection, diagnosticsDetails)
@@ -1357,7 +1355,6 @@ function installControl(ctx: ClientContext): { remove: () => void; toggle: () =>
     if (!running || activeLanPairExpiresAt === 0) return
     lanPairingValidity.hidden = false
     if (Date.now() >= activeLanPairExpiresAt) {
-      activeLanPairUrl = ''
       activeLanLoopbackPairUrl = ''
       loopbackPair.hidden = true
       showQr('')
@@ -1392,7 +1389,6 @@ function installControl(ctx: ClientContext): { remove: () => void; toggle: () =>
     status.textContent = data.recoveryRequired === true ? t('lanChangeRecoveryRequired') : !lanConfigured ? t('lanSetupRequired') : lanRestartRequired ? t('lanSetupRestart', { origin: typeof data.pendingOrigin === 'string' ? data.pendingOrigin : '' }) : running ? t('lanOn') : t('lanOff')
     if (!running || previousOrigin !== origin) {
       lanPairingGeneration += 1
-      activeLanPairUrl = ''
       activeLanLoopbackPairUrl = ''
       loopbackPair.hidden = true
       activeLanPairExpiresAt = 0
@@ -1403,7 +1399,6 @@ function installControl(ctx: ClientContext): { remove: () => void; toggle: () =>
     actions.hidden = !lanConfigured || lanRestartRequired
     manageRow.hidden = !lanConfigured || lanRestartRequired
     pair.disabled = !running || lanPairingBusy
-    linkPair.disabled = !running || lanPairingBusy
     manageDevices.disabled = !running
   }
   const renderLanSetup = (data: Record<string, unknown>): void => {
@@ -1512,7 +1507,7 @@ function installControl(ctx: ClientContext): { remove: () => void; toggle: () =>
         if (lifecycle.signal.aborted) return
         render(control)
         await loadLanChange()
-        if (!lifecycle.signal.aborted && data.ready === true) openPairing('key')
+        if (!lifecycle.signal.aborted && data.ready === true) openPairing()
       } catch {
         if (!lifecycle.signal.aborted) lanChangeStatus.textContent = t('lanChangeRefreshFailed')
       }
@@ -1559,57 +1554,37 @@ function installControl(ctx: ClientContext): { remove: () => void; toggle: () =>
     qrBox.append(image)
   }
   showQr('')
-  const openPairing = (target: 'key' | 'link'): void => {
+  const openPairing = (): void => {
     if (lanPairingBusy || !running) return
     lanPairingBusy = true
     pair.disabled = true
-    linkPair.disabled = true
     const pairingOrigin = origin
     const generation = lanPairingGeneration
-    if (target === 'key' || activeLanPairExpiresAt <= Date.now()) {
-      activeLanPairUrl = ''
-      activeLanLoopbackPairUrl = ''
-      loopbackPair.hidden = true
-      activeLanPairExpiresAt = 0
-      lanPairingValidity.hidden = true
-      status.classList.remove('is-key')
-      showQr('')
-    }
-    const operation = target === 'link' && activeLanPairUrl !== '' && activeLanPairExpiresAt > Date.now()
-      ? Promise.resolve({ pairUrl: activeLanPairUrl, expiresAt: activeLanPairExpiresAt, loopbackPairUrl: activeLanLoopbackPairUrl })
-      : controlRequestJson('/api/mobile-access/lan/pairing/open', { method: 'POST', body: '{}' })
-    void operation.then(async data => {
+    activeLanLoopbackPairUrl = ''
+    loopbackPair.hidden = true
+    activeLanPairExpiresAt = 0
+    lanPairingValidity.hidden = true
+    status.classList.remove('is-key')
+    showQr('')
+    void controlRequestJson('/api/mobile-access/lan/pairing/open', { method: 'POST', body: '{}' }).then(data => {
       if (lifecycle.signal.aborted || !running || origin !== pairingOrigin || generation !== lanPairingGeneration) return
       const value = typeof data.pairUrl === 'string' ? data.pairUrl : ''
       if (value === '' || typeof data.expiresAt !== 'number' || !Number.isFinite(data.expiresAt) || data.expiresAt <= Date.now()) {
         status.textContent = t('keyGenerationFailed')
         return
       }
-      activeLanPairUrl = value
       activeLanLoopbackPairUrl = typeof data.loopbackPairUrl === 'string' ? data.loopbackPairUrl : ''
       loopbackPair.hidden = activeLanLoopbackPairUrl === ''
       activeLanPairExpiresAt = data.expiresAt
       lanPairingValidity.hidden = false
       lanPairingValidity.textContent = t('pairingExpires', { time: formatTime(data.expiresAt) })
       if ('qrSvg' in data) showQr(typeof data.qrSvg === 'string' ? data.qrSvg : '')
-      // Generating the LAN pairing code only shows the QR; it no longer copies
-      // the plaintext key to the clipboard. Copying stays explicit via the link.
-      if (target === 'key') {
-        pairingAdvanced.open = true
-        status.classList.remove('is-key'); status.textContent = t('qrGenerated'); return
-      }
-      if (value === '') { status.textContent = t('keyGenerationFailed'); return }
-      try {
-        await navigator.clipboard.writeText(value)
-        status.textContent = t('linkCopied')
-      } catch {
-        status.textContent = t('copySecret', { kind: t('pairingLink'), value })
-        status.classList.add('is-key')
-      }
+      pairingAdvanced.open = true
+      status.classList.remove('is-key')
+      status.textContent = t('qrGenerated')
     }, error => { status.textContent = t('requestFailed', { error: String(error) }) }).finally(() => {
       lanPairingBusy = false
       pair.disabled = !running
-      linkPair.disabled = !running
     })
   }
   toggle.addEventListener('click', () => { toggle.disabled = true; void controlRequestJson('/api/mobile-access/lan/control', { method: 'POST', body: JSON.stringify({ running: !running }) }).then(render, error => { status.textContent = controlRouteMissing(error) ? t('pluginNotActive') : t('requestFailed', { error: String(error) }) }).finally(() => { toggle.disabled = false }) })
@@ -1976,8 +1951,7 @@ function installControl(ctx: ClientContext): { remove: () => void; toggle: () =>
       diagnosticsFeedback.hidden = false
     })
   })
-  pair.addEventListener('click', () => { openPairing('key') })
-  linkPair.addEventListener('click', () => { openPairing('link') })
+  pair.addEventListener('click', () => { openPairing() })
   loopbackPair.addEventListener('click', () => {
     // The token is the same one the LAN link carries, so the button follows its expiry.
     const value = activeLanLoopbackPairUrl
