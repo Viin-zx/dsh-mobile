@@ -25,15 +25,15 @@ afterEach(async () => {
 async function profileDirectory(spec: string): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-mobile-release-'))
   temporaryDirectories.push(directory)
-  await writeFile(join(directory, 'package.json'), JSON.stringify({ dependencies: { 'dsh-mobile': spec } }))
+  await writeFile(join(directory, 'package.json'), JSON.stringify({ dependencies: { '@mauwork/mobile-access': spec } }))
   return directory
 }
 
 function releaseFetch(version: string, appVersion = bundledApp.version, releaseTag = appVersion === bundledApp.version ? bundledApp.releaseTag : `v${appVersion}`): typeof globalThis.fetch {
   return vi.fn(async input => {
     const url = String(input)
-    if (url === 'https://registry.npmjs.org/dsh-mobile/latest') {
-      return new Response(JSON.stringify({ version }), {
+    if (url === 'https://mauwork-dl.zrshuiwu.com/updates/npm/@mauwork/mobile-access') {
+      return new Response(JSON.stringify({ 'dist-tags': { latest: version } }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       })
@@ -48,10 +48,10 @@ function releaseFetch(version: string, appVersion = bundledApp.version, releaseT
 function notesFetch(version: string): typeof globalThis.fetch {
   return vi.fn(async input => {
     const url = String(input)
-    if (url === 'https://registry.npmjs.org/dsh-mobile/latest') {
-      return new Response(JSON.stringify({ version }), { status: 200, headers: { 'content-type': 'application/json' } })
+    if (url === 'https://mauwork-dl.zrshuiwu.com/updates/npm/@mauwork/mobile-access') {
+      return new Response(JSON.stringify({ 'dist-tags': { latest: version } }), { status: 200, headers: { 'content-type': 'application/json' } })
     }
-    if (url === `https://api.github.com/repos/saya-ch/dsh-mobile/releases/tags/v${version}`) {
+    if (url === `https://api.github.com/repos/Viin-zx/dsh-mobile/releases/tags/v${version}`) {
       return new Response(JSON.stringify({ body: '## 0.3.3 updates: fixes things. Restart DSH after installing.' }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
@@ -189,7 +189,7 @@ describe('profile-local release updates', () => {
       if (String(input).includes('updates/android/latest.json')) {
         return Response.json({ version: '0.6.1', versionCode: 77, releaseTag: 'android-v0.6.1', files: { compatibility: published } })
       }
-      if (String(input).includes('registry.npmjs.org')) return Response.json({ version: '0.6.2' })
+      if (String(input).includes('/updates/npm/')) return Response.json({ 'dist-tags': { latest: '0.6.2' } })
       return new Response('', { status: 404 })
     })
     const manager = new PluginReleaseManager({ profileDirectory: undefined, fetch: fetcher })
@@ -211,8 +211,8 @@ describe('profile-local release updates', () => {
     const fetcher = notesFetch('0.6.2')
     const manager = new PluginReleaseManager({ profileDirectory: undefined, fetch: fetcher })
     await manager.status()
-    expect(fetcher).toHaveBeenCalledWith('https://api.github.com/repos/saya-ch/dsh-mobile/releases/tags/v0.6.2', expect.any(Object))
-    expect(fetcher).not.toHaveBeenCalledWith('https://api.github.com/repos/saya-ch/dsh-mobile/releases/latest', expect.any(Object))
+    expect(fetcher).toHaveBeenCalledWith('https://api.github.com/repos/Viin-zx/dsh-mobile/releases/tags/v0.6.2', expect.any(Object))
+    expect(fetcher).not.toHaveBeenCalledWith('https://api.github.com/repos/Viin-zx/dsh-mobile/releases/latest', expect.any(Object))
   })
 
   it.each([
@@ -226,7 +226,7 @@ describe('profile-local release updates', () => {
   ])('rejects invalid remote metadata and keeps the verified bundled App instead of inventing a plugin APK: %j', async payload => {
     const fetcher: typeof globalThis.fetch = vi.fn(async input => {
       if (String(input).includes('updates/android/latest.json')) return Response.json(payload)
-      if (String(input).includes('registry.npmjs.org')) return Response.json({ version: '0.6.2' })
+      if (String(input).includes('/updates/npm/')) return Response.json({ 'dist-tags': { latest: '0.6.2' } })
       return Response.json({ tag_name: 'v0.6.2', draft: false, prerelease: false, assets: [] })
     })
     const manager = new PluginReleaseManager({ profileDirectory: undefined, fetch: fetcher })
@@ -236,14 +236,14 @@ describe('profile-local release updates', () => {
   it.each([404, 503])('keeps the bundled App when the manifest returns HTTP %s and never looks up a plugin latest APK', async statusCode => {
     const fetcher: typeof globalThis.fetch = vi.fn(async input => {
       if (String(input).includes('updates/android/latest.json')) return new Response('', { status: statusCode })
-      if (String(input).includes('registry.npmjs.org')) return Response.json({ version: '0.6.2' })
+      if (String(input).includes('/updates/npm/')) return Response.json({ 'dist-tags': { latest: '0.6.2' } })
       return new Response('', { status: 404 })
     })
     const manager = new PluginReleaseManager({ profileDirectory: undefined, fetch: fetcher })
     const status = await manager.status()
     expect(status.androidVersion).toBe(bundledApp.version)
     expect(status.androidDownloadUrl).toBe(bundledApkUrl)
-    expect(fetcher).not.toHaveBeenCalledWith('https://api.github.com/repos/saya-ch/dsh-mobile/releases/latest', expect.any(Object))
+    expect(fetcher).not.toHaveBeenCalledWith('https://api.github.com/repos/Viin-zx/dsh-mobile/releases/latest', expect.any(Object))
   })
 
   it('carries the latest release notes for the preview card and degrades when the API fails', async () => {
@@ -294,10 +294,10 @@ describe('profile-local release updates', () => {
     const dshHome = await mkdtemp(join(tmpdir(), 'dsh-mobile-home-'))
     temporaryDirectories.push(dshHome)
     const desktopProfile = join(dshHome, 'profiles', 'desktop')
-    const moduleDirectory = join(desktopProfile, 'node_modules', 'dsh-mobile', 'lib')
+    const moduleDirectory = join(desktopProfile, 'node_modules', '@mauwork', 'mobile-access', 'lib')
     await mkdir(moduleDirectory, { recursive: true })
     await writeFile(join(desktopProfile, 'package.json'), JSON.stringify({
-      dependencies: { 'dsh-mobile': '^0.8.5' },
+      dependencies: { '@mauwork/mobile-access': '^0.8.5' },
       dsh: { profile: { bundles: ['dsh-mobile'] } },
     }))
     const ctx = new Context()
@@ -311,10 +311,10 @@ describe('profile-local release updates', () => {
     const dshHome = await mkdtemp(join(tmpdir(), 'dsh-mobile-home-'))
     const externalProfile = await mkdtemp(join(tmpdir(), 'dsh-mobile-external-'))
     temporaryDirectories.push(dshHome, externalProfile)
-    const moduleDirectory = join(externalProfile, 'node_modules', 'dsh-mobile', 'lib')
+    const moduleDirectory = join(externalProfile, 'node_modules', '@mauwork', 'mobile-access', 'lib')
     await mkdir(moduleDirectory, { recursive: true })
     await writeFile(join(externalProfile, 'package.json'), JSON.stringify({
-      dependencies: { 'dsh-mobile': '^0.8.5' },
+      dependencies: { '@mauwork/mobile-access': '^0.8.5' },
       dsh: { profile: { bundles: ['dsh-mobile'] } },
     }))
     const ctx = new Context()
@@ -384,8 +384,8 @@ describe('profile-local release updates', () => {
   it('keeps the bundled verified App download when Android release metadata is unavailable', async () => {
     const directory = await profileDirectory('^0.3.2')
     const fetcher = vi.fn(async input => {
-      if (String(input).includes('registry.npmjs.org')) {
-        return new Response(JSON.stringify({ version: '0.3.3' }), { status: 200 })
+      if (String(input).includes('/updates/npm/')) {
+        return new Response(JSON.stringify({ 'dist-tags': { latest: '0.3.3' } }), { status: 200 })
       }
       throw new Error('release bucket unavailable')
     }) as unknown as typeof globalThis.fetch
@@ -417,7 +417,7 @@ describe('profile-local release updates', () => {
     await expect(manager.update()).resolves.toEqual({ installedVersion: '0.3.3', restartRequired: true })
     expect(start).toHaveBeenCalledWith({
       command: 'C:\\Windows\\System32\\cmd.exe',
-      args: ['/d', '/s', '/c', 'pnpm.cmd', 'add', 'dsh-mobile@0.3.3'],
+      args: ['/d', '/s', '/c', 'pnpm.cmd', 'add', '@mauwork/mobile-access@0.3.3'],
       cwd: directory,
       detached: false,
       platform: 'win32',

@@ -49,6 +49,10 @@ jobs:
   publish:
     name: Publish npm package
     needs: package
+    # npm publishing is unavailable while the account is frozen. The plugin tarball is
+    # published to the OSS bucket by the harness workflow instead, and the GitHub release
+    # below must not wait for npm.
+    continue-on-error: true
     permissions:
       contents: read
       id-token: write
@@ -83,7 +87,7 @@ jobs:
 
   github-release:
     name: GitHub release
-    needs: publish
+    needs: package
     runs-on: ubuntu-latest
     permissions:
       contents: write

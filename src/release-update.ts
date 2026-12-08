@@ -8,9 +8,11 @@ import type { Context } from '@deepseek-ai/cordis'
 import { ANDROID_APP_BASE_URL, ANDROID_RELEASE_MANIFEST_URL, androidAppApkUrl } from './android-app-download.js'
 import { DSH_MOBILE_VERSION } from './version.js'
 
-const PACKAGE_NAME = 'dsh-mobile'
-const NPM_LATEST_URL = 'https://registry.npmjs.org/dsh-mobile/latest'
-const GITHUB_RELEASE_API = 'https://api.github.com/repos/saya-ch/dsh-mobile/releases/tags/'
+const PACKAGE_NAME = '@mauwork/mobile-access'
+// The release bucket serves the npm registry catalog for this scope, so a lookup needs no
+// npm account while publishing there is frozen.
+const PLUGIN_PACKUMENT_URL = `${new URL(ANDROID_APP_BASE_URL).origin}/updates/npm/${PACKAGE_NAME}`
+const GITHUB_RELEASE_API = 'https://api.github.com/repos/Viin-zx/dsh-mobile/releases/tags/'
 const RELEASE_NOTES_MAX_CHARS = 4000
 const STATUS_CACHE_MS = 10 * 60_000
 const REQUEST_TIMEOUT_MS = 8_000
@@ -229,16 +231,16 @@ async function profileDependencySpec(profileDirectory: string): Promise<string |
   }
 }
 
-async function fetchNpmVersion(fetcher: typeof globalThis.fetch): Promise<string | undefined> {
-  const response = await fetcher(NPM_LATEST_URL, {
+async function fetchLatestPluginVersion(fetcher: typeof globalThis.fetch): Promise<string | undefined> {
+  const response = await fetcher(PLUGIN_PACKUMENT_URL, {
     headers: { accept: 'application/json', 'user-agent': 'dsh-mobile-release-check' },
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
   if (!response.ok) return undefined
-  const payload = await response.json() as { readonly version?: unknown }
-  return typeof payload.version === 'string' && parseSemver(payload.version) !== undefined
-    ? payload.version
-    : undefined
+  const payload = await response.json() as { readonly 'dist-tags'?: unknown }
+  const tags = payload['dist-tags']
+  const latest = tags !== null && typeof tags === 'object' ? (tags as { readonly latest?: unknown }).latest : undefined
+  return typeof latest === 'string' && parseSemver(latest) !== undefined ? latest : undefined
 }
 
 interface AndroidRelease {
@@ -504,7 +506,7 @@ async function runPnpmUpdate(profileDirectory: string, version: string, runtime:
   throw updateFailure(new Error('plugin update timed out'))
 }
 
-/** Cached npm/GitHub release lookup and guarded profile-local package update. */
+/** Cached release-bucket/GitHub release lookup and guarded profile-local package update. */
 export class PluginReleaseManager {
   private readonly profileDirectory: string | undefined
   private readonly installedVersion: string
@@ -532,16 +534,16 @@ export class PluginReleaseManager {
     if (!force && this.cache !== undefined && this.cache.expiresAt > this.now()) return this.cache.status
     const dependencySpec = this.profileDirectory === undefined ? undefined : await profileDependencySpec(this.profileDirectory)
     const updateSupported = isRegistryPluginSpec(dependencySpec)
-    const npmVersion = fetchNpmVersion(this.fetcher)
-    const [npmResult, androidResult, notesResult] = await Promise.allSettled([
-      npmVersion,
+    const latestRelease = fetchLatestPluginVersion(this.fetcher)
+    const [releaseResult, androidResult, notesResult] = await Promise.allSettled([
+      latestRelease,
       fetchAndroidRelease(this.fetcher).then(android => {
         if (android !== undefined) this.startAssetLookup(android)
         return android
       }),
-      npmVersion.then(version => version === undefined ? undefined : fetchReleaseNotes(this.fetcher, version)),
+      latestRelease.then(version => version === undefined ? undefined : fetchReleaseNotes(this.fetcher, version)),
     ])
-    const latestVersion = npmResult.status === 'fulfilled' ? npmResult.value : undefined
+    const latestVersion = releaseResult.status === 'fulfilled' ? releaseResult.value : undefined
     const android = androidResult.status === 'fulfilled' ? androidResult.value : undefined
     const releaseNotes = notesResult.status === 'fulfilled' ? notesResult.value : undefined
     const androidSizes = this.assetSizes?.downloadUrl === android?.downloadUrl ? this.assetSizes : undefined
@@ -582,7 +584,7 @@ export class PluginReleaseManager {
       }).finally(() => { this.assetLookup = undefined })
   }
 
-  /** Install the latest npm release into the active profile, then require a DSH restart. */
+  /** Install the latest published release into the active profile, then require a DSH restart. */
   async update(): Promise<PluginUpdateResult> {
     if (this.activeUpdate !== undefined) return this.activeUpdate
     this.activeUpdate = this.updateOnce()

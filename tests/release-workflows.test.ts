@@ -9,6 +9,7 @@ interface Workflow {
   readonly on: { readonly push: { readonly tags: readonly string[] } }
   readonly jobs: Readonly<Record<string, {
     readonly needs?: string | readonly string[]
+    readonly 'continue-on-error'?: boolean
     readonly strategy?: { readonly matrix: { readonly dsh: readonly string[] } }
     readonly steps: readonly { readonly name?: string; readonly run?: string; readonly if?: string }[]
   }>>
@@ -67,14 +68,15 @@ describe('independent plugin and Android release workflows', () => {
     expect(publication).not.toContain('dsh-mobile-android-v${GITHUB_REF_NAME#v}.apk')
   })
 
-  it('reconciles immutable npm tarball integrity before continuing to GitHub publication', async () => {
+  it('reconciles immutable npm tarball integrity without blocking GitHub publication', async () => {
     const release = await workflow('release')
     const commands = release.jobs.publish!.steps.map(step => step.run ?? '').join('\n')
     expect(commands).toContain('node scripts/check-npm-release-integrity.mjs "$package" "$version"')
     expect(commands).toContain('test "$publication" = "unpublished"')
     expect(commands).not.toContain('npm view')
     expect(commands.indexOf('check-npm-release-integrity.mjs')).toBeLessThan(commands.indexOf('npm publish'))
-    expect(release.jobs['github-release']!.needs).toBe('publish')
+    expect(release.jobs.publish!['continue-on-error']).toBe(true)
+    expect(release.jobs['github-release']!.needs).toBe('package')
   })
 
   it.each(['v0.6.1', 'android-v0.6.1'])('executes the Release note generator using the artifact App version and tag %s', async releaseTag => {

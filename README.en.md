@@ -28,7 +28,7 @@
   <a href="#compatibility">Compatibility</a> ·
   <a href="docs/README.md">Documentation</a> ·
   <a href="#contributors">Contributors</a> ·
-  <a href="https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.24">Release notes</a> ·
+  <a href="https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.25">Release notes</a> ·
   <a href="README.md">简体中文</a>
 </p>
 
@@ -36,7 +36,7 @@
 >
 > **Using an iPhone or iPad?** Use Safari or [add Mauwork to your Home Screen as a web app (PWA)](<#iphone-and-ipad-home-screen-web-app-pwa>)—no native iOS download needed.
 >
-> **Current stable release: 0.8.24**. The plugin and the Android app update independently; Android app 0.0.5 is the current stable build — interface, notification and error wording is unified as Mauwork, rows under My computers can be removed to clear stale or duplicate registrations, and LAN and remote setup no longer offer pasting a pairing link (QR pairing and one-time pairing keys remain). Since 0.0.1 the app uses the Mauwork signing identity (an App from the earlier line must be uninstalled once; signing in again restores its computer list). [Plugin update and download](https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.24) · [Full changelog](CHANGELOG.md).
+> **Current stable release: 0.8.25**. The plugin and the Android app update independently; the plugin now installs and updates by its fixed package name (`@mauwork/mobile-access`, no version suffix), and the panel's update check reads this project's release catalog. Android app 0.0.5 is the current stable build — interface, notification and error wording is unified as Mauwork, rows under My computers can be removed to clear stale or duplicate registrations, and LAN and remote setup no longer offer pasting a pairing link (QR pairing and one-time pairing keys remain). Since 0.0.1 the app uses the Mauwork signing identity (an App from the earlier line must be uninstalled once; signing in again restores its computer list). [Plugin update and download](https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.25) · [Full changelog](CHANGELOG.md).
 >
 > **Version policy**: from plugin **0.6.2** the Android app and plugin ship as independent releases (the app was still 0.6.1 then), and the app has used its own version numbers since app **0.6.2**. Their numbers do not need to match, and a plugin update does not imply an app update. The app icon can be switched from the Paired computers settings; it does not affect versions or pairings. [Compatibility notes](#compatibility).
 >
@@ -80,6 +80,8 @@ Install the plugin on the computer, then pair the Android app or a mobile browse
 
 Install and enable `dsh-mobile` from the app's **Plugins** page, then open **Mobile Access** to configure LAN or remote access. The app manages its Desktop profile; the `--profile web` commands below do not apply to it.
 
+Installs and updates use the fixed package name `@mauwork/mobile-access`; this project's download site serves the version catalog, so no versioned tarball URL is needed. A profile that was installed from such a URL must be reinstalled once by package name before the panel's “Check for updates” works; pairing data and customization files live under `$DSH_HOME/mobile-access/` and survive a reinstall.
+
 After installing or updating, quit Desktop from the application menu and reopen it without clearing sessions or pairing data. If it still reports `dsh-mobile-question-fixes: failed to import`, check the installation log; a component-resolution failure may not be fixed by restarting alone.
 
 ### DSH Web
@@ -120,7 +122,7 @@ Restart DSH, then search for **dsh-mobile** under **Settings → Plugin Market**
 
 Download the official Android APK using the link above. Then choose LAN or remote access in the [connection guide](#connection-guide); the phone needs no separate tunnel client. For browser access, including iOS, follow the steps below.
 
-Registry-installed plugins check for updates when the desktop UI loads and show “Update plugin” beside the access-panel title when a newer release is available. Restart DSH after installation. The app download entry shows the latest version; local development packages are not overwritten; Android 0.7.4 does not check for or push app-version updates, and from 0.7.5 the device-list settings offer a manual “Check for updates” entry that only opens the matching release page without downloading or installing anything automatically.
+Plugins installed under their package name check for updates when the desktop UI loads and show “Update plugin” beside the access-panel title when a newer release is available. Restart DSH after installation. The app download entry shows the latest version; local development packages are not overwritten; Android 0.7.4 does not check for or push app-version updates, and from 0.7.5 the device-list settings offer a manual “Check for updates” entry that only opens the matching release page without downloading or installing anything automatically.
 
 ### iPhone and iPad: Home Screen web app (PWA)
 

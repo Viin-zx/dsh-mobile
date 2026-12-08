@@ -33,7 +33,7 @@
   <a href="#兼容性">兼容性</a> ·
   <a href="docs/README.md">文档</a> ·
   <a href="#贡献者">贡献者</a> ·
-  <a href="https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.24">更新记录</a> ·
+  <a href="https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.25">更新记录</a> ·
   <a href="README.en.md">English</a>
 </p>
 
@@ -41,7 +41,7 @@
 >
 > **使用 iPhone 或 iPad？** 可以用 Safari 访问，或[添加到主屏幕作为 Web App（PWA）使用](<#iphone-与-ipad主屏幕-web-apppwa>)，无需下载原生 iOS App。
 >
-> **当前正式版本：0.8.24**。插件与 Android App 独立更新；Android App 0.0.5 为当前正式版：界面、通知与报错文案统一为 Mauwork，账号下的「我的电脑」可逐行移除过期或重复登记，局域网与远程设置页不再提供粘贴配对链接（扫码配对与一次性配对密钥保留）。App 自 0.0.1 起使用 Mauwork 自有签名（旧签名版本需卸载一次后重装，账号登录会恢复电脑列表）。[插件更新与下载](https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.24) · [完整更新记录](CHANGELOG.md)。
+> **当前正式版本：0.8.25**。插件与 Android App 独立更新；插件改为固定包名安装与更新（`@mauwork/mobile-access`，不带版本号），插件页「检查更新」改读本项目的发布目录。Android App 0.0.5 为当前正式版：界面、通知与报错文案统一为 Mauwork，账号下的「我的电脑」可逐行移除过期或重复登记，局域网与远程设置页不再提供粘贴配对链接（扫码配对与一次性配对密钥保留）。App 自 0.0.1 起使用 Mauwork 自有签名（旧签名版本需卸载一次后重装，账号登录会恢复电脑列表）。[插件更新与下载](https://github.com/Viin-zx/dsh-mobile/releases/tag/v0.8.25) · [完整更新记录](CHANGELOG.md)。
 >
 > **版本说明**：自插件 **0.6.2** 起，Android App 与插件改为独立发布（当时 App 仍为 0.6.1）；App 自 0.6.2 起使用独立编号，版本号无需一致；插件升级不代表 App 需要同步升级。App 图标可在设置中更换，不影响版本与配对。[兼容说明](#兼容性)。
 >
@@ -85,6 +85,8 @@ Mauwork 是一个 DeepSeek Harness 插件，让手机浏览器或 Android App �
 
 在应用的 **插件** 页面安装并启用 `dsh-mobile`，再打开 **移动访问** 配置局域网或远程访问。Desktop 的 profile 由应用管理，不适用下面的 `--profile web` 命令。
 
+安装与更新都使用固定包名 `@mauwork/mobile-access`，版本目录由本项目的下载站点提供，不需要再粘贴带版本号的 tarball 链接。此前用 tarball 链接安装过插件的用户，需要用包名重新安装一次才能获得插件页的「检查更新」；配对数据与自定义文件保存在 `$DSH_HOME/mobile-access/`，重装不受影响。
+
 安装或更新后，请从应用菜单正常退出并重新打开 Desktop，无需清除会话或配对数据。若仍提示 `dsh-mobile-question-fixes: failed to import`，请检查安装日志；这也可能是组件解析问题，单纯重启不一定能解决。
 
 ### DSH Web
@@ -125,7 +127,7 @@ dsh plugin --profile web add dshmarket
 
 从上方链接下载正式 Android APK。随后按[连接教程](#连接教程)选择局域网或远程访问；手机不需要安装额外的隧道客户端。包括 iOS 在内的浏览器访问方式见下文。
 
-通过 npm 安装的插件会在桌面界面加载时检查新版本，有更新时在访问面板标题右侧显示“更新插件”，安装后需重启 DSH。App 下载入口展示最新版本；本地开发包不会被自动覆盖；Android App 0.7.4 不会主动检查或推送版本更新，0.7.5 起在设备列表设置中提供手动「检查更新」，只打开对应发布页，不自动下载或安装。
+通过包名安装的插件会在桌面界面加载时检查新版本，有更新时在访问面板标题右侧显示“更新插件”，安装后需重启 DSH。App 下载入口展示最新版本；本地开发包不会被自动覆盖；Android App 0.7.4 不会主动检查或推送版本更新，0.7.5 起在设备列表设置中提供手动「检查更新」，只打开对应发布页，不自动下载或安装。
 
 ### iPhone 与 iPad：主屏幕 Web App（PWA）
 
