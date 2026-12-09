@@ -9,6 +9,7 @@ Notable changes are recorded here. GitHub Releases provide the downloadable pack
 
 ## 0.8.27 - 2026-12-09
 
+- **A failed pairing QR is reported instead of shown as generated.** Generating the QR now loads `qrcode` on demand, so a repaired dependency takes effect without a host restart; a remaining failure is written to the process log and the panel says the QR could not be generated instead of claiming success.
 - **A reinstalled computer no longer appears twice under My computers.** The account-directory device id used to be a random UUID stored only in `$DSH_HOME/mobile-access/directory.json`, so removing that state (uninstall with data deletion, a cleared profile, a damaged file) registered the same computer as a new device. A rebuilt state file now derives the id from the operating system machine identifier — Windows `MachineGuid`, macOS `IOPlatformUUID`, Linux `/etc/machine-id` — hashed with the platform and the DSH state directory, so the backend upserts the existing record and keeps the same relay subdomain. Existing installations keep their stored id; the machine is read only when the state file is first created or rebuilt. Two computers cloned from the same system image, or two DSH homes on one machine, still count as separate registrations.
 
 ## 0.8.26 - 2026-12-08

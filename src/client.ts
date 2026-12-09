@@ -1578,10 +1578,11 @@ function installControl(ctx: ClientContext): { remove: () => void; toggle: () =>
       activeLanPairExpiresAt = data.expiresAt
       lanPairingValidity.hidden = false
       lanPairingValidity.textContent = t('pairingExpires', { time: formatTime(data.expiresAt) })
-      if ('qrSvg' in data) showQr(typeof data.qrSvg === 'string' ? data.qrSvg : '')
+      const qrSvg = typeof data.qrSvg === 'string' ? data.qrSvg : ''
+      showQr(qrSvg)
       pairingAdvanced.open = true
       status.classList.remove('is-key')
-      status.textContent = t('qrGenerated')
+      status.textContent = qrSvg === '' ? t('qrGenerationFailed') : t('qrGenerated')
     }, error => { status.textContent = t('requestFailed', { error: String(error) }) }).finally(() => {
       lanPairingBusy = false
       pair.disabled = !running

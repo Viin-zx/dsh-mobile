@@ -25,7 +25,6 @@ import { promisify } from 'node:util'
 import { createGzip, gzip } from 'node:zlib'
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import Bonjour from 'bonjour-service'
-import * as QRCode from 'qrcode'
 import {
   AccessController,
   AccessError,
@@ -4725,9 +4724,13 @@ export class MobileAccessGateway {
             // The QR code is an enhancement; a failed render must not waste an opened window.
             let qrSvg = ''
             try {
-              qrSvg = await QRCode.toString(appPairUrl, { type: 'svg', margin: 1 })
-            } catch {
-              // keep qrSvg empty
+              // Required on demand so a repaired dependency is picked up without a host restart.
+              const qrcode = createRequire(import.meta.url)('qrcode') as typeof import('qrcode')
+              qrSvg = await qrcode.toString(appPairUrl, { type: 'svg', margin: 1 })
+            } catch (error) {
+              const detail = (error instanceof Error ? `${error.name}: ${error.message}` : String(error))
+                .split(appPairUrl).join('<pairing-url>')
+              process.emitWarning(`Pairing QR generation failed: ${detail}`, { code: 'DSH_MOBILE_PAIRING_QR_FAILED' })
             }
             sendJson(response, 201, {
               ...opened,
