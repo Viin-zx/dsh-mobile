@@ -471,6 +471,7 @@ class MainActivity : Activity() {
         activeDeviceKey?.let { key ->
             runCatching { BackgroundNotificationService.resumeIfEnabled(this, key) }
         }
+        maybeCheckForAppUpdateOnEntry()
     }
 
     /** Leaving for the home screen floats the DSH page when the user asked for it. */
@@ -3061,17 +3062,31 @@ class MainActivity : Activity() {
     private var updateCheckInFlight = false
 
     /**
+     * Entering the App checks the release bucket silently, so a new build is offered
+     * without a settings detour; failures and up-to-date results stay invisible.
+     */
+    private fun maybeCheckForAppUpdateOnEntry() {
+        if (!activityResumed || isInPictureInPictureMode) return
+        if (updateCheckInFlight || updateDownloadInFlight || pendingUpdateAfterSettings != null) return
+        val now = System.currentTimeMillis()
+        if (!AppUpdatePolicy.isAutomaticCheckDue(now, preferences.getLong(PREFERENCE_LAST_UPDATE_CHECK_AT, 0L))) return
+        checkForAppUpdate(interactive = false)
+    }
+
+    /**
      * Ask the release bucket for the published App descriptor without involving a
      * paired gateway.
      *
      * The descriptor lives in the public downloads bucket, so the check keeps working
      * when the paired computer is offline; a failed request reports retryable failure
-     * and never blocks the device list.
+     * and never blocks the device list. [interactive] is false for the entry check:
+     * only a newer build surfaces, and only while the Activity is still in front.
      */
-    private fun checkForAppUpdate() {
-        if (updateCheckInFlight) return
+    private fun checkForAppUpdate(interactive: Boolean = true) {
+        if (updateCheckInFlight || updateDownloadInFlight) return
         updateCheckInFlight = true
-        Toast.makeText(this, R.string.checking_updates, Toast.LENGTH_SHORT).show()
+        preferences.edit().putLong(PREFERENCE_LAST_UPDATE_CHECK_AT, System.currentTimeMillis()).apply()
+        if (interactive) Toast.makeText(this, R.string.checking_updates, Toast.LENGTH_SHORT).show()
         Thread {
             val result = runCatching { AppUpdatePolicy.parseDescriptor(AppUpdatePolicy.fetchDescriptor()) }
             runOnUiThread {
@@ -3079,14 +3094,20 @@ class MainActivity : Activity() {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 val published = result.getOrNull()
                 when {
-                    result.isFailure || published == null -> AlertDialog.Builder(this)
-                        .setTitle(R.string.update_check_failed)
-                        .setMessage(R.string.update_check_failed_message)
-                        .setPositiveButton(R.string.retry) { _, _ -> checkForAppUpdate() }
-                        .setNegativeButton(R.string.cancel, null)
-                        .show()
-                    AppUpdatePolicy.isNewer(published, BuildConfig.VERSION_CODE) -> showUpdateAvailable(published)
-                    else -> Toast.makeText(this, R.string.update_up_to_date, Toast.LENGTH_SHORT).show()
+                    result.isFailure || published == null -> {
+                        if (!interactive) return@runOnUiThread
+                        AlertDialog.Builder(this)
+                            .setTitle(R.string.update_check_failed)
+                            .setMessage(R.string.update_check_failed_message)
+                            .setPositiveButton(R.string.retry) { _, _ -> checkForAppUpdate() }
+                            .setNegativeButton(R.string.cancel, null)
+                            .show()
+                    }
+                    AppUpdatePolicy.isNewer(published, BuildConfig.VERSION_CODE) -> {
+                        if (!interactive && (!activityResumed || isInPictureInPictureMode)) return@runOnUiThread
+                        if (!updateDownloadInFlight) showUpdateAvailable(published)
+                    }
+                    interactive -> Toast.makeText(this, R.string.update_up_to_date, Toast.LENGTH_SHORT).show()
                 }
             }
         }.start()
@@ -6584,6 +6605,7 @@ class MainActivity : Activity() {
         const val PREFERENCE_NOTIFICATION_PERMISSION_REQUESTED = "notification_permission_requested"
         const val PREFERENCE_WEB_CHROME_COLOR = "web_chrome_color"
         const val PREFERENCE_APP_ICON = "app_icon"
+        const val PREFERENCE_LAST_UPDATE_CHECK_AT = "last_update_check_at"
         const val EXTRA_REOPEN_SETTINGS = "reopen_settings"
         const val PREFERENCE_PICTURE_IN_PICTURE = "picture_in_picture"
         const val STATE_ACCESS_MODE = "access_mode"

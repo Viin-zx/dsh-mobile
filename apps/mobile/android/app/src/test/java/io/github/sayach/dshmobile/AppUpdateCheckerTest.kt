@@ -88,4 +88,16 @@ class AppUpdateCheckerTest {
             AppUpdatePolicy.releasePageUrl("android-v0.7.5"),
         )
     }
+
+    @Test
+    fun entryChecksAreDueOnFirstEntryAndAfterTheInterval() {
+        val now = 1_000_000_000L
+        val interval = AppUpdatePolicy.AUTOMATIC_CHECK_INTERVAL_MS
+        assertTrue(AppUpdatePolicy.isAutomaticCheckDue(now, lastAttemptMs = 0L))
+        assertFalse(AppUpdatePolicy.isAutomaticCheckDue(now, lastAttemptMs = now))
+        assertFalse(AppUpdatePolicy.isAutomaticCheckDue(now, lastAttemptMs = now - interval + 1))
+        assertTrue(AppUpdatePolicy.isAutomaticCheckDue(now, lastAttemptMs = now - interval))
+        // A clock that moved backwards must not suppress the check indefinitely.
+        assertTrue(AppUpdatePolicy.isAutomaticCheckDue(now, lastAttemptMs = now + 1))
+    }
 }

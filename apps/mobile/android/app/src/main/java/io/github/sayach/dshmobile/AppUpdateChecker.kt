@@ -27,6 +27,9 @@ internal data class AppUpdateInfo(
  */
 internal object AppUpdatePolicy {
     const val DESCRIPTOR_URL = "https://mauwork-dl.zrshuiwu.com/updates/android/latest.json"
+
+    /** A foreground entry checks at most this often, so returns from other screens stay quiet. */
+    const val AUTOMATIC_CHECK_INTERVAL_MS = 30 * 60 * 1000L
     private const val DOWNLOAD_ORIGIN = "mauwork-dl.zrshuiwu.com"
     private const val RELEASE_PAGE_PREFIX = "https://github.com/Viin-zx/dsh-mobile/releases/tag/"
     private const val MAX_DESCRIPTOR_BYTES = 16 * 1024
@@ -38,6 +41,13 @@ internal object AppUpdatePolicy {
 
     /** A published descriptor only updates the App when its build number is higher. */
     fun isNewer(published: AppUpdateInfo, currentVersionCode: Int): Boolean = published.versionCode > currentVersionCode
+
+    /**
+     * Whether an entry check is due. The first entry always checks; a backwards clock
+     * counts as due so a corrected clock cannot suppress updates indefinitely.
+     */
+    fun isAutomaticCheckDue(nowMs: Long, lastAttemptMs: Long): Boolean =
+        lastAttemptMs <= 0L || nowMs < lastAttemptMs || nowMs - lastAttemptMs >= AUTOMATIC_CHECK_INTERVAL_MS
 
     /** Parse a bounded descriptor, rejecting incomplete, inconsistent or oversized payloads. */
     fun parseDescriptor(bytes: ByteArray): AppUpdateInfo? {

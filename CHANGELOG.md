@@ -16,6 +16,11 @@ Notable changes are recorded here. GitHub Releases provide the downloadable pack
 
 - **The Mobile access panel no longer offers Copy pairing link.** Generating the pairing QR code is now the panel's only pairing action: it expands and shows the QR without also writing a link to the clipboard. The loopback tunnel keeps its own copy-link action, because that address must be opened in a phone browser. The Android App already pairs by QR code or one-time key rather than a pasted link, so the panel now matches it.
 
+## Android 0.0.7 - 2026-12-09
+
+- **打开 App 会自动检查新版本。** 每次回到前台（含冷启动）都会静默查询发布目录，最多每 30 分钟一次；只有存在更高构建号、且 App 仍在前台时才弹出更新提示，检查失败或已是最新都不打扰。设置页的「检查更新」保持原样，仍会立即检查并给出反馈。
+- 构建号 103，可直接覆盖 0.0.6。
+
 ## Android 0.0.6 - 2026-12-08
 
 - **「添加电脑」入口下线。** 设备列表底部不再提供「添加电脑」按钮与弹窗（含局域网访问、远程访问选项）；已登录账号继续从「我的电脑」选择电脑，未登录或临时使用可从设置 → 扫码连接扫描配对二维码。
