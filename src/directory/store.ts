@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path'
 /** Persisted connection facts the desktop keeps between restarts. */
 export interface DirectoryState {
   readonly version: 2
-  /** Stable per-installation identifier; never regenerated unless the file is rebuilt. */
+  /** Stable identifier; a rebuilt file derives it from the machine so a reinstall keeps one record. */
   readonly deviceId: string
   readonly deviceName: string
   readonly relay: {
@@ -29,8 +29,8 @@ export interface DirectoryStoreOptions {
   readonly now?: () => number
   /** Host name written into a freshly built state. */
   readonly deviceName?: () => string
-  /** Identifier generator, injectable for tests. */
-  readonly createDeviceId?: () => string
+  /** Identifier generator for a rebuilt file; may read the machine fingerprint. */
+  readonly createDeviceId?: () => string | Promise<string>
 }
 
 /** Resolve the DSH home directory the same way the plugin's CLI does. */
@@ -109,7 +109,7 @@ export class DirectoryStore {
   private readonly file: string
   private readonly now: () => number
   private readonly deviceName: () => string
-  private readonly createDeviceId: () => string
+  private readonly createDeviceId: () => string | Promise<string>
   private queue: Promise<unknown> = Promise.resolve()
 
   /** @param file - Absolute state file path, normally {@link directoryStatePath}. */
@@ -163,7 +163,7 @@ export class DirectoryStore {
   }
 
   private async rebuild(): Promise<DirectoryState> {
-    const state = emptyState(this.createDeviceId(), this.deviceName(), this.now())
+    const state = emptyState(await this.createDeviceId(), this.deviceName(), this.now())
     try {
       await this.writeUnlocked(state)
     } catch {

@@ -388,4 +388,67 @@ describe.skipIf(fakeBackend === undefined)('directory against the fake backend',
       await backend.close()
     }
   })
+
+  it('keeps one device record when directory.json is deleted and the runtime restarts', { timeout: 30_000 }, async () => {
+    const home = await root()
+    const backend = fakeBackend?.createFakeBackend({ port: 0, stateFile: join(home, 'backend-state.json') })
+    if (backend === undefined) throw new Error('fake backend unavailable')
+    const port = await backend.start()
+    const baseUrl = `http://127.0.0.1:${port}`
+    const token = await login(baseUrl)
+    const config = resolveDirectoryConfig({ enabled: true, heartbeatIntervalMs: 5_000 })
+    if (config === undefined) throw new Error('expected an enabled config')
+    const credentials = memoryCredentials()
+    const messages: string[] = []
+    const log = {
+      info: (message: string) => { messages.push(message) },
+      warn: (message: string) => { messages.push(message) },
+    }
+    const accountService = account(token, baseUrl)
+    const services = {
+      get: (name: string) => name === 'mioAccount' ? accountService : name === 'credentials' ? credentials : undefined,
+    }
+    const options = {
+      stateFile: join(home, 'mobile-access', 'state.json'),
+      config,
+      clientVersion: '0.8.27',
+      platform: 'win32' as const,
+      logger: log,
+      machineIdentity: {
+        run: async () => '    MachineGuid    REG_SZ    11111111-1111-4111-8111-111111111111',
+      },
+    }
+    try {
+      const first = await startDirectoryRuntime(services, options)
+      if (first === undefined) throw new Error('expected a runtime')
+      const registered = await (async () => {
+        try {
+          await first.ready
+          return first.status()
+        } finally {
+          await first.stop()
+        }
+      })()
+      expect(registered.deviceId).toMatch(/^[0-9a-f]{32}$/u)
+
+      await rm(join(home, 'mobile-access', 'directory.json'))
+      const second = await startDirectoryRuntime(services, options)
+      if (second === undefined) throw new Error('expected a runtime')
+      try {
+        await second.ready
+        expect(second.status()).toMatchObject({ deviceId: registered.deviceId, subdomain: registered.subdomain })
+
+        const devicesResponse = await fetch(`${baseUrl}/mio/client/v1/mobile/devices`, {
+          headers: { authorization: `Bearer ${token}` },
+        })
+        const devices = await devicesResponse.json() as { data: { devices: Array<{ deviceId: string }> } }
+        expect(devices.data.devices.filter(device => device.deviceId === registered.deviceId)).toHaveLength(1)
+        expect(devices.data.devices).toHaveLength(1)
+      } finally {
+        await second.stop()
+      }
+    } finally {
+      await backend.close()
+    }
+  })
 })

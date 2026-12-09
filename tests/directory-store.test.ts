@@ -47,8 +47,16 @@ describe('directory state store', () => {
     expect(generated).toBe(1)
   })
 
-  it('writes atomically without leaving temp files', async () => {
+  it('awaits the id factory and reuses its id after the file is removed', async () => {
     const home = await root()
+    const options = { now: () => 1, deviceName: () => 'desk', createDeviceId: async () => 'machine-id' }
+    expect((await new DirectoryStore(directoryStatePath(home), options).load()).deviceId).toBe('machine-id')
+    await rm(directoryStatePath(home))
+    const rebuilt = await new DirectoryStore(directoryStatePath(home), options).load()
+    expect(rebuilt.deviceId).toBe('machine-id')
+  })
+
+  it('writes atomically without leaving temp files', async () => {    const home = await root()
     const store = new DirectoryStore(directoryStatePath(home), { now: () => 1, deviceName: () => 'desk', createDeviceId: () => 'id' })
     const state = await store.load()
     await store.save({

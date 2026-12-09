@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path'
 import { FrpcSupervisor } from '../relay/frpc-supervisor.js'
 import { ApprovalQueue, type ApprovalOutcome } from './approvals.js'
 import type { ResolvedDirectoryConfig } from './config.js'
+import { machineDeviceId, type MachineIdentitySeams } from './device-identity.js'
 import { DirectoryClient, DirectoryRequestError, type DirectoryRelay } from './directory-client.js'
 import { resolveHostAccount, resolveHostCredentials } from './host-seams.js'
 import { KnownPhoneStore } from './known-phones.js'
@@ -106,6 +107,8 @@ export interface DirectoryRuntimeOptions {
   readonly logger: DirectoryLog
   /** Gateway facts; without them registrations carry no origins or fingerprint. */
   readonly gateway?: DirectoryGatewayOptions
+  /** Machine-identity reading seams; tests avoid the host commands. */
+  readonly machineIdentity?: MachineIdentitySeams
   /** Relay process settings; without them the directory registers but stays unconnected. */
   readonly relay?: DirectoryRelayOptions
 }
@@ -180,7 +183,10 @@ export async function startDirectoryRuntime(
     options.logger.warn(`account directory is disabled: ${describeError(error)}`)
     return undefined
   }
-  const store = new DirectoryStore(join(dirname(options.stateFile), 'directory.json'))
+  const stateDirectory = dirname(options.stateFile)
+  const store = new DirectoryStore(join(stateDirectory, 'directory.json'), {
+    createDeviceId: () => machineDeviceId(options.platform, stateDirectory, options.machineIdentity),
+  })
   let registrar: DirectoryRegistrar | undefined
   let clockOffsetMs = 0
   const addresses = options.gateway === undefined ? undefined : createAddressReporter({

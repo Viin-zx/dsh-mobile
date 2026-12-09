@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resolveDirectoryConfig, type ResolvedDirectoryConfig } from '../src/directory/config.js'
+import type { MachineIdentitySeams } from '../src/directory/device-identity.js'
 import type { HostAccountSnapshot, HostCredentialRecord, HostCredentials } from '../src/directory/host-seams.js'
 import { startDirectoryRuntime } from '../src/directory/runtime.js'
 import { parseDirectoryState } from '../src/directory/store.js'
@@ -13,6 +14,11 @@ import { createTestTlsChain } from './tls-fixtures.js'
 
 const FAKE_FRPC = fileURLToPath(new URL('./support/fake-frpc.mjs', import.meta.url))
 const roots: string[] = []
+
+// Rebuilt states must derive the same id without shelling out on the test host.
+const MACHINE_IDENTITY: MachineIdentitySeams = {
+  run: async () => '    MachineGuid    REG_SZ    11111111-1111-4111-8111-111111111111',
+}
 
 async function root(): Promise<string> {
   const directory = await mkdtemp(join(tmpdir(), 'mauwork-runtime-'))
@@ -179,6 +185,7 @@ describe('directory runtime', () => {
           config: directoryConfig(),
           clientVersion: '0.8.16',
           platform: 'win32',
+          machineIdentity: MACHINE_IDENTITY,
           logger: captured.log,
           gateway: { lanPort: () => undefined, certFile: () => certFile },
         },
@@ -188,7 +195,7 @@ describe('directory runtime', () => {
 
       expect(wire.requests).toHaveLength(1)
       expect(wire.requests[0]?.body).toMatchObject({
-        deviceId: expect.stringMatching(/^[0-9a-f-]{36}$/u),
+        deviceId: expect.stringMatching(/^[0-9a-f]{32}$/u),
         platform: 'win32',
         origins: [],
         tlsFingerprint: fingerprint,
@@ -233,6 +240,7 @@ describe('directory runtime', () => {
           config: directoryConfig(),
           clientVersion: '0.8.16',
           platform: 'win32',
+          machineIdentity: MACHINE_IDENTITY,
           logger: captured.log,
           relay: {
             frpcBinary: process.execPath,
@@ -282,6 +290,7 @@ describe('directory runtime', () => {
           config: directoryConfig(),
           clientVersion: '0.8.16',
           platform: 'win32',
+          machineIdentity: MACHINE_IDENTITY,
           logger: captured.log,
           relay: {
             frpcBinary: process.execPath,
@@ -329,6 +338,7 @@ describe('directory runtime', () => {
           config: directoryConfig(),
           clientVersion: '0.8.16',
           platform: 'win32',
+          machineIdentity: MACHINE_IDENTITY,
           logger: captured.log,
           relay: {
             frpcBinary: process.execPath,
@@ -370,6 +380,7 @@ describe('directory runtime', () => {
           config: directoryConfig(),
           clientVersion: '0.8.16',
           platform: 'win32',
+          machineIdentity: MACHINE_IDENTITY,
           logger: logger().log,
         },
       )
@@ -399,6 +410,7 @@ describe('directory runtime', () => {
         config: directoryConfig(),
         clientVersion: '0.8.16',
         platform: 'win32',
+        machineIdentity: MACHINE_IDENTITY,
         logger: captured.log,
       },
     )
@@ -418,6 +430,7 @@ describe('directory runtime', () => {
         config: directoryConfig(),
         clientVersion: '0.8.16',
         platform: 'win32',
+        machineIdentity: MACHINE_IDENTITY,
         logger: captured.log,
       },
     )
@@ -439,6 +452,7 @@ describe('directory runtime', () => {
           config: directoryConfig(),
           clientVersion: '0.8.16',
           platform: 'win32',
+          machineIdentity: MACHINE_IDENTITY,
           logger: captured.log,
         },
       )
@@ -465,6 +479,7 @@ describe('directory runtime', () => {
           config: directoryConfig(),
           clientVersion: '0.8.16',
           platform: 'win32',
+          machineIdentity: MACHINE_IDENTITY,
           logger: logger().log,
         },
       )
@@ -518,6 +533,7 @@ describe('directory runtime', () => {
           config: directoryConfig(),
           clientVersion: '0.8.16',
           platform: 'win32',
+          machineIdentity: MACHINE_IDENTITY,
           logger: logger().log,
           gateway: {
             lanPort: () => undefined,
