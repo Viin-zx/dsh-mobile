@@ -4,14 +4,14 @@
 
 DeepSeek Harness is the display name of this community-maintained Android WebView app. It opens the plugin's authenticated HTTPS page rather than bundling another DSH frontend. The app and mobile browsers receive the same DSH features and computer-side mobile customizations.
 
-The current stable app is **0.0.6** (build 102). The plugin and the app update separately, and **a plugin update usually does not require reinstalling the app**. See the [0.0.6 changes](#006-update).
+The current stable app is **0.0.7** (build 103). The plugin and the app update separately, and **a plugin update usually does not require reinstalling the app**. See the [0.0.7 changes](#007-update).
 
 This APK supports Android 10 or later. iPhone and iPad use the [Safari Home Screen web app and optional Web Push](../../docs/WEB_PUSH.en.md), not this Android package; no native iOS app is distributed.
 
 ## Install and pair
 
 1. Install and enable the plugin using the [project quick start](../../README.en.md#quick-start). Complete LAN setup from the command line or the computer's **Mobile Access** panel.
-2. Install from [GitHub Releases](https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.6). **The compatibility build is fine for normal use**; you only need the full `-iroh.apk` when the computer side has the experimental iroh channel enabled. Either build installs over an earlier Mauwork build and keeps its pairings. An App from the upstream release line has a different signature: uninstall it once (signing in again restores its computer list), then install — otherwise **do not uninstall the app or clear its data**, that loses pairings.
+2. Install from [GitHub Releases](https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.7). **The compatibility build is fine for normal use**; you only need the full `-iroh.apk` when the computer side has the experimental iroh channel enabled. Either build installs over an earlier Mauwork build and keeps its pairings. An App from the upstream release line has a different signature: uninstall it once (signing in again restores its computer list), then install — otherwise **do not uninstall the app or clear its data**, that loses pairings.
 3. On the computer, generate a pairing QR code under **Mobile Access → Local network** (it points at the relay address once the computer is registered there). In the app, sign in to the same account and pick the computer under **My computers**; when signed out or using a temporary phone, open **Settings → Scan** and scan the QR code — the app follows the connection mode encoded in it.
 4. Name the computer. The app stores each LAN or remote pairing as its own record. The phone does not need a cpolar, Cloudflare or Tailscale app.
 
@@ -37,6 +37,10 @@ The **Paired computers** list shows names, connection types, addresses, reachabi
 Page zoom changes the whole page and is separate from per-address text preferences. App-only actions are shown only when the native bridge supports them. Native screens follow the Android system language in Simplified Chinese, English or Italian; webpage copy follows DSH's selected locale. DSH does not currently expose Italian.
 
 Deleting a local record removes its saved token and pinned CA, not the computer's authorization or every short-lived WebView cookie. To cut off access immediately, change the account password and turn off LAN access on the computer. A full Android clear-app-data reset removes all pairings and web data and is not a normal reconnection step.
+
+## 0.0.7 update
+
+Entering the app now checks the download catalog for a newer build in the background; a check runs at most every 30 minutes, and only a newer build surfaces as a prompt while the app is still in front. A failed check or an up-to-date result stays silent, and **Check for updates** in Settings behaves as before. Build 103 installs over 0.0.6.
 
 ## 0.0.6 update
 
@@ -258,7 +262,7 @@ Native builds also include the JVM TLS verifier matching `native/Cargo.lock`, fr
 
 Current-source Debug builds use package `io.github.sayach.dshmobile.debug` with a `-debug` version suffix. They install beside the official App with separate storage and pairings. They do not upgrade or migrate an older unsuffixed Debug installation; preserve that app and its data rather than uninstalling or clearing it to switch packages. Release builds keep `io.github.sayach.dshmobile` and the established signer.
 
-The verified stable release is [Android 0.0.6](https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.6), build 102. The compatibility and full APKs each have a matching `.sha256` asset. Both public downloads use the Mauwork signing identity and package `io.github.sayach.dshmobile`; an App from the earlier upstream line must be uninstalled once before installing. Earlier release history belongs in [CHANGELOG](../../CHANGELOG.md).
+The verified stable release is [Android 0.0.7](https://github.com/Viin-zx/dsh-mobile/releases/tag/android-v0.0.7), build 103. The compatibility and full APKs each have a matching `.sha256` asset. Both public downloads use the Mauwork signing identity and package `io.github.sayach.dshmobile`; an App from the earlier upstream line must be uninstalled once before installing. Earlier release history belongs in [CHANGELOG](../../CHANGELOG.md).
 
 ## Acceptance and known limits
 
